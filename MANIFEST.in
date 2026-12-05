@@ -8,6 +8,7 @@ include SECURITY.md
 include CONTRIBUTING.md
 include pyproject.toml
 
+recursive-include src/mcp_guard/data *.toml *.yaml
 recursive-include tests *.py
 recursive-include examples *.yaml *.json *.toml
 recursive-include docs *.md
