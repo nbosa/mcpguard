@@ -234,6 +234,7 @@ To report a vulnerability, see the reporting section of
 | Policy | [docs/en/policy.md](docs/en/policy.md) |
 | ETDI pinning | [docs/en/etdi.md](docs/en/etdi.md) |
 | Security | [docs/en/security.md](docs/en/security.md) |
+| Policy pack | [docs/en/policy-pack.md](docs/en/policy-pack.md) |
 
 The unified architecture of both halves is described in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).

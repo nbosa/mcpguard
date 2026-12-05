@@ -1,0 +1,1666 @@
+{
+  "description": "Regression corpus for the bundled mcp-guard policy pack. Every enforceable rule has at least one trigger vector and at least one allow vector; the expected value is the action the evaluator returns for the input.",
+  "vectors": [
+    {
+      "id": "v11-guard-ts01-https-discovery-http-authorize",
+      "rule": "MGP-007",
+      "input": {
+        "oauth": {
+          "metadata": {
+            "authorization_endpoint": "http://as.example/authorize",
+            "registration_endpoint": "https://as.example/register",
+            "token_endpoint": "https://as.example/token"
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-ts01-https-discovery-http-register",
+      "rule": "MGP-007",
+      "input": {
+        "oauth": {
+          "metadata": {
+            "authorization_endpoint": "https://as.example/authorize",
+            "registration_endpoint": "http://as.example/register",
+            "token_endpoint": "https://as.example/token"
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-ts01-https-discovery-http-token",
+      "rule": "MGP-007",
+      "input": {
+        "oauth": {
+          "metadata": {
+            "authorization_endpoint": "https://as.example/authorize",
+            "registration_endpoint": "https://as.example/register",
+            "token_endpoint": "http://as.example/token"
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-ts01-https-discovery-all-https",
+      "rule": "MGP-007",
+      "input": {
+        "oauth": {
+          "metadata": {
+            "authorization_endpoint": "https://as.example/authorize",
+            "registration_endpoint": "https://as.example/register",
+            "token_endpoint": "https://as.example/token"
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-ts01-https-discovery-loopback-ok",
+      "rule": "MGP-007",
+      "input": {
+        "oauth": {
+          "metadata": {
+            "authorization_endpoint": "http://127.0.0.1:9000/authorize",
+            "registration_endpoint": "http://127.0.0.1:9000/register",
+            "token_endpoint": "http://127.0.0.1:9000/token"
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-ts01-https-discovery-localhost-ok",
+      "rule": "MGP-007",
+      "input": {
+        "oauth": {
+          "metadata": {
+            "authorization_endpoint": "http://localhost:9000/authorize",
+            "registration_endpoint": "http://localhost:9000/register",
+            "token_endpoint": "http://localhost:9000/token"
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-metadata-origin-cross-origin",
+      "rule": "MGP-008",
+      "input": {
+        "http": {
+          "www_authenticate": {
+            "resource_metadata": {
+              "url": "https://evil.example/.well-known/oauth-protected-resource",
+              "origin": "https://evil.example"
+            }
+          }
+        },
+        "mcp": {
+          "server_url": {
+            "origin": "https://mcp.example"
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-metadata-origin-same-origin",
+      "rule": "MGP-008",
+      "input": {
+        "http": {
+          "www_authenticate": {
+            "resource_metadata": {
+              "url": "https://mcp.example/.well-known/oauth-protected-resource",
+              "origin": "https://mcp.example"
+            }
+          }
+        },
+        "mcp": {
+          "server_url": {
+            "origin": "https://mcp.example"
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-metadata-origin-no-metadata",
+      "rule": "MGP-008",
+      "input": {
+        "http": {
+          "www_authenticate": {}
+        },
+        "mcp": {
+          "server_url": {
+            "origin": "https://mcp.example"
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-metadata-origin-cross-origin-2",
+      "rule": "MGP-008",
+      "input": {
+        "http": {
+          "www_authenticate": {
+            "resource_metadata": {
+              "url": "https://as2.example/prm",
+              "origin": "https://as2.example"
+            }
+          }
+        },
+        "mcp": {
+          "server_url": {
+            "origin": "https://mcp.example"
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py02-metadata-endpoint-origin-cross-origin-endpoint",
+      "rule": "MGP-009",
+      "input": {
+        "oauth": {
+          "metadata": {
+            "endpoint_origin": "https://evil.example",
+            "issuer_origin": "https://as.example"
+          },
+          "discovery": {
+            "scheme": "https",
+            "host_is_loopback": false
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py02-metadata-endpoint-origin-http-discovery",
+      "rule": "MGP-009",
+      "input": {
+        "oauth": {
+          "metadata": {
+            "endpoint_origin": "https://as.example",
+            "issuer_origin": "https://as.example"
+          },
+          "discovery": {
+            "scheme": "http",
+            "host_is_loopback": false
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py02-metadata-endpoint-origin-http-loopback-ok",
+      "rule": "MGP-009",
+      "input": {
+        "oauth": {
+          "metadata": {
+            "endpoint_origin": "https://as.example",
+            "issuer_origin": "https://as.example"
+          },
+          "discovery": {
+            "scheme": "http",
+            "host_is_loopback": true
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py02-metadata-endpoint-origin-clean",
+      "rule": "MGP-009",
+      "input": {
+        "oauth": {
+          "metadata": {
+            "endpoint_origin": "https://as.example",
+            "issuer_origin": "https://as.example"
+          },
+          "discovery": {
+            "scheme": "https",
+            "host_is_loopback": false
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py02-metadata-endpoint-origin-http-uppercase",
+      "rule": "MGP-009",
+      "input": {
+        "oauth": {
+          "metadata": {
+            "endpoint_origin": "https://as.example",
+            "issuer_origin": "https://as.example"
+          },
+          "discovery": {
+            "scheme": "HTTP",
+            "host_is_loopback": false
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py02-metadata-endpoint-origin-ftp-scheme",
+      "rule": "MGP-009",
+      "input": {
+        "oauth": {
+          "metadata": {
+            "endpoint_origin": "https://as.example",
+            "issuer_origin": "https://as.example"
+          },
+          "discovery": {
+            "scheme": "ftp",
+            "host_is_loopback": false
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py02-metadata-endpoint-origin-javascript-scheme",
+      "rule": "MGP-009",
+      "input": {
+        "oauth": {
+          "metadata": {
+            "endpoint_origin": "https://as.example",
+            "issuer_origin": "https://as.example"
+          },
+          "discovery": {
+            "scheme": "javascript",
+            "host_is_loopback": false
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py02-metadata-endpoint-origin-missing-scheme",
+      "rule": "MGP-009",
+      "input": {
+        "oauth": {
+          "metadata": {
+            "endpoint_origin": "https://as.example",
+            "issuer_origin": "https://as.example"
+          },
+          "discovery": {
+            "host_is_loopback": false
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-skip-issuer-validation-enabled",
+      "rule": "MGP-010",
+      "input": {
+        "client": {
+          "auth": {
+            "skip_issuer_metadata_validation": true
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-skip-issuer-validation-disabled",
+      "rule": "MGP-010",
+      "input": {
+        "client": {
+          "auth": {
+            "skip_issuer_metadata_validation": false
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-skip-issuer-validation-absent",
+      "rule": "MGP-010",
+      "input": {
+        "client": {
+          "auth": {}
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-audience-required-no-expected-remote",
+      "rule": "MGP-006",
+      "input": {
+        "server": {
+          "bearer_auth": {
+            "expected_resource": null
+          },
+          "bind": "0.0.0.0"
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-audience-required-no-expected-loopback",
+      "rule": "MGP-006",
+      "input": {
+        "server": {
+          "bearer_auth": {
+            "expected_resource": null
+          },
+          "bind": "127.0.0.1"
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-audience-required-expected-set",
+      "rule": "MGP-006",
+      "input": {
+        "server": {
+          "bearer_auth": {
+            "expected_resource": "https://mcp.example"
+          },
+          "bind": "0.0.0.0"
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-verifier-resource-no-resource",
+      "rule": "MGP-006",
+      "input": {
+        "server": {
+          "bearer_auth": {
+            "expected_resource": "https://mcp.example"
+          }
+        },
+        "auth_info": {
+          "resource": null
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-verifier-resource-resource-ok",
+      "rule": "MGP-006",
+      "input": {
+        "server": {
+          "bearer_auth": {
+            "expected_resource": "https://mcp.example"
+          }
+        },
+        "auth_info": {
+          "resource": "https://mcp.example"
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-verifier-resource-no-expected",
+      "rule": "MGP-006",
+      "input": {
+        "server": {
+          "bearer_auth": {
+            "expected_resource": null
+          }
+        },
+        "auth_info": {
+          "resource": null
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py01-token-resource-check-default-off",
+      "rule": "MGP-015",
+      "input": {
+        "server_auth": {
+          "resource_server_url_set": true,
+          "validate_token_resource": null
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py01-token-resource-check-explicit-false",
+      "rule": "MGP-015",
+      "input": {
+        "server_auth": {
+          "resource_server_url_set": true,
+          "validate_token_resource": false
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py01-token-resource-check-strict-on",
+      "rule": "MGP-015",
+      "input": {
+        "server_auth": {
+          "resource_server_url_set": true,
+          "validate_token_resource": true
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py01-token-resource-check-no-rs-url",
+      "rule": "MGP-015",
+      "input": {
+        "server_auth": {
+          "resource_server_url_set": false,
+          "validate_token_resource": null
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-resource-indicator-wrong-resource",
+      "rule": "MGP-016",
+      "input": {
+        "oauth": {
+          "request": {
+            "resource": "https://other.example/mcp"
+          }
+        },
+        "server": {
+          "own_resource_url": "https://mcp.example/mcp"
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-resource-indicator-own-resource",
+      "rule": "MGP-016",
+      "input": {
+        "oauth": {
+          "request": {
+            "resource": "https://mcp.example/mcp"
+          }
+        },
+        "server": {
+          "own_resource_url": "https://mcp.example/mcp"
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-auth-code-reuse-replay",
+      "rule": "MGP-017",
+      "input": {
+        "token_request": {
+          "grant_type": "authorization_code",
+          "code_replay": true
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-auth-code-reuse-first-use",
+      "rule": "MGP-017",
+      "input": {
+        "token_request": {
+          "grant_type": "authorization_code",
+          "code_replay": false
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-auth-code-reuse-other-grant",
+      "rule": "MGP-017",
+      "input": {
+        "token_request": {
+          "grant_type": "refresh_token",
+          "code_replay": true
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-dcr-redirect-uri-fragment",
+      "rule": "MGP-018",
+      "input": {
+        "dcr": {
+          "redirect_uri": {
+            "fragment_present": true,
+            "scheme": "https",
+            "host_is_loopback": false
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-dcr-redirect-uri-http-remote",
+      "rule": "MGP-018",
+      "input": {
+        "dcr": {
+          "redirect_uri": {
+            "fragment_present": false,
+            "scheme": "http",
+            "host_is_loopback": false
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-dcr-redirect-uri-http-loopback-ok",
+      "rule": "MGP-018",
+      "input": {
+        "dcr": {
+          "redirect_uri": {
+            "fragment_present": false,
+            "scheme": "http",
+            "host_is_loopback": true
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-dcr-redirect-uri-https-clean",
+      "rule": "MGP-018",
+      "input": {
+        "dcr": {
+          "redirect_uri": {
+            "fragment_present": false,
+            "scheme": "https",
+            "host_is_loopback": false
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-dcr-redirect-uri-file-loopback-flag",
+      "rule": "MGP-018",
+      "input": {
+        "dcr": {
+          "redirect_uri": {
+            "fragment_present": false,
+            "scheme": "file",
+            "host_is_loopback": true
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-dcr-redirect-uri-javascript-loopback-flag",
+      "rule": "MGP-018",
+      "input": {
+        "dcr": {
+          "redirect_uri": {
+            "fragment_present": false,
+            "scheme": "javascript",
+            "host_is_loopback": true
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-dcr-redirect-uri-spoofed-url",
+      "rule": "MGP-018",
+      "input": {
+        "dcr": {
+          "redirect_uri": {
+            "fragment_present": false,
+            "scheme": "http",
+            "host_is_loopback": true,
+            "url": "http://evil.com?.localhost/cb"
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-dcr-redirect-uri-missing-scheme",
+      "rule": "MGP-018",
+      "input": {
+        "dcr": {
+          "redirect_uri": {
+            "fragment_present": false,
+            "host_is_loopback": true
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-dns-rebinding-streamable-off",
+      "rule": "MGP-003",
+      "input": {
+        "transport": {
+          "type": "streamable_http",
+          "host_origin_validation": {
+            "enabled": false
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-dns-rebinding-handler-off",
+      "rule": "MGP-003",
+      "input": {
+        "transport": {
+          "type": "create_mcp_handler",
+          "host_origin_validation": {
+            "enabled": false
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-dns-rebinding-on",
+      "rule": "MGP-003",
+      "input": {
+        "transport": {
+          "type": "streamable_http",
+          "host_origin_validation": {
+            "enabled": true
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-dns-rebinding-other-transport",
+      "rule": "MGP-003",
+      "input": {
+        "transport": {
+          "type": "stdio",
+          "host_origin_validation": {
+            "enabled": false
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py04-dns-rebinding-default-off",
+      "rule": "MGP-003",
+      "input": {
+        "transport": {
+          "dns_rebinding_protection": false
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py04-dns-rebinding-default-absent",
+      "rule": "MGP-003",
+      "input": {
+        "transport": {}
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py04-dns-rebinding-default-on",
+      "rule": "MGP-003",
+      "input": {
+        "transport": {
+          "dns_rebinding_protection": true
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py04-auth-route-rebinding-authorize-off",
+      "rule": "MGP-022",
+      "input": {
+        "route": {
+          "path": "/authorize",
+          "transport_security": false
+        }
+      },
+      "expected": "warn"
+    },
+    {
+      "id": "v11-guard-py04-auth-route-rebinding-token-off",
+      "rule": "MGP-022",
+      "input": {
+        "route": {
+          "path": "/token",
+          "transport_security": false
+        }
+      },
+      "expected": "warn"
+    },
+    {
+      "id": "v11-guard-py04-auth-route-rebinding-register-off",
+      "rule": "MGP-022",
+      "input": {
+        "route": {
+          "path": "/register",
+          "transport_security": false
+        }
+      },
+      "expected": "warn"
+    },
+    {
+      "id": "v11-guard-py04-auth-route-rebinding-token-on",
+      "rule": "MGP-022",
+      "input": {
+        "route": {
+          "path": "/token",
+          "transport_security": true
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py04-auth-route-rebinding-other-route-off",
+      "rule": "MGP-022",
+      "input": {
+        "route": {
+          "path": "/mcp",
+          "transport_security": false
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-origin-allowlist-bad-origin",
+      "rule": "MGP-021",
+      "input": {
+        "http": {
+          "origin": {
+            "hostname": "evil.example"
+          }
+        },
+        "transport": {
+          "allowed_origin_hostnames": [
+            "mcp.example"
+          ]
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-origin-allowlist-good-origin",
+      "rule": "MGP-021",
+      "input": {
+        "http": {
+          "origin": {
+            "hostname": "mcp.example"
+          }
+        },
+        "transport": {
+          "allowed_origin_hostnames": [
+            "mcp.example"
+          ]
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-origin-allowlist-no-origin",
+      "rule": "MGP-021",
+      "input": {
+        "http": {},
+        "transport": {
+          "allowed_origin_hostnames": [
+            "mcp.example"
+          ]
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py04-cors-auth-routes-token-wildcard",
+      "rule": "MGP-023",
+      "input": {
+        "route": {
+          "path": "/token",
+          "cors_allow_origins": "*"
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py04-cors-auth-routes-register-wildcard",
+      "rule": "MGP-023",
+      "input": {
+        "route": {
+          "path": "/register",
+          "cors_allow_origins": "*"
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py04-cors-auth-routes-token-narrow",
+      "rule": "MGP-023",
+      "input": {
+        "route": {
+          "path": "/token",
+          "cors_allow_origins": "https://app.example"
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py04-cors-auth-routes-mcp-wildcard",
+      "rule": "MGP-023",
+      "input": {
+        "route": {
+          "path": "/mcp",
+          "cors_allow_origins": "*"
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-legacy-sse-session-wrong-session",
+      "rule": "MGP-011",
+      "input": {
+        "transport": {
+          "type": "legacy_sse",
+          "session_id": "abc123"
+        },
+        "http": {
+          "request": {
+            "query": {
+              "session_id": "wrong"
+            }
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-legacy-sse-session-missing-session",
+      "rule": "MGP-011",
+      "input": {
+        "transport": {
+          "type": "legacy_sse",
+          "session_id": "abc123"
+        },
+        "http": {
+          "request": {
+            "query": {}
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-legacy-sse-session-matching-session",
+      "rule": "MGP-011",
+      "input": {
+        "transport": {
+          "type": "legacy_sse",
+          "session_id": "abc123"
+        },
+        "http": {
+          "request": {
+            "query": {
+              "session_id": "abc123"
+            }
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-legacy-sse-session-streamable-not-applicable",
+      "rule": "MGP-011",
+      "input": {
+        "transport": {
+          "type": "streamable_http",
+          "session_id": "abc123"
+        },
+        "http": {
+          "request": {
+            "query": {
+              "session_id": "wrong"
+            }
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-session-binding-no-ttl-no-binding",
+      "rule": "MGP-012",
+      "input": {
+        "transport": {
+          "session": {}
+        }
+      },
+      "expected": "warn"
+    },
+    {
+      "id": "v11-guard-session-binding-ttl-only",
+      "rule": "MGP-012",
+      "input": {
+        "transport": {
+          "session": {
+            "ttl_ms": 1800000
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-session-binding-binding-only",
+      "rule": "MGP-012",
+      "input": {
+        "transport": {
+          "session": {
+            "auth_binding": "sub-123"
+          }
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py-direct-transport-idle-timeout-direct-no-timeout",
+      "rule": "MGP-013",
+      "input": {
+        "transport": {
+          "type": "direct_streamable_http"
+        }
+      },
+      "expected": "warn"
+    },
+    {
+      "id": "v11-guard-py-direct-transport-idle-timeout-direct-with-timeout",
+      "rule": "MGP-013",
+      "input": {
+        "transport": {
+          "type": "direct_streamable_http",
+          "session_idle_timeout": 1800
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py-direct-transport-idle-timeout-manager-no-timeout-field",
+      "rule": "MGP-013",
+      "input": {
+        "transport": {
+          "type": "session_manager"
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-stdio-allowlist-untrusted_config-no-allowlist",
+      "rule": "MGP-014",
+      "input": {
+        "transport": {
+          "type": "stdio"
+        },
+        "stdio": {
+          "command_source": "untrusted_config"
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-stdio-allowlist-model_output-no-allowlist",
+      "rule": "MGP-014",
+      "input": {
+        "transport": {
+          "type": "stdio"
+        },
+        "stdio": {
+          "command_source": "model_output"
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-stdio-allowlist-repo_file-no-allowlist",
+      "rule": "MGP-014",
+      "input": {
+        "transport": {
+          "type": "stdio"
+        },
+        "stdio": {
+          "command_source": "repo_file"
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-stdio-allowlist-untrusted-with-allowlist",
+      "rule": "MGP-014",
+      "input": {
+        "transport": {
+          "type": "stdio"
+        },
+        "stdio": {
+          "command_source": "untrusted_config",
+          "allowed_commands": [
+            "/usr/bin/uvx"
+          ]
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-stdio-allowlist-trusted-no-allowlist",
+      "rule": "MGP-014",
+      "input": {
+        "transport": {
+          "type": "stdio"
+        },
+        "stdio": {
+          "command_source": "operator"
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-stdio-env-ld_preload",
+      "rule": "MGP-004",
+      "input": {
+        "stdio": {
+          "env": {
+            "LD_PRELOAD": "x"
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-stdio-env-node_options",
+      "rule": "MGP-004",
+      "input": {
+        "stdio": {
+          "env": {
+            "NODE_OPTIONS": "x"
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-stdio-env-pythonpath",
+      "rule": "MGP-004",
+      "input": {
+        "stdio": {
+          "env": {
+            "PYTHONPATH": "x"
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-stdio-env-path-in-env",
+      "rule": "MGP-004",
+      "input": {
+        "stdio": {
+          "env": {
+            "HOME": "/etc/user",
+            "PATH": "/usr/bin"
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-stdio-env-empty-env",
+      "rule": "MGP-004",
+      "input": {
+        "stdio": {
+          "env": {}
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py05-stdio-path-bare",
+      "rule": "MGP-005",
+      "input": {
+        "stdio": {
+          "command_has_slash": false
+        }
+      },
+      "expected": "warn"
+    },
+    {
+      "id": "v11-guard-py05-stdio-path-absolute",
+      "rule": "MGP-005",
+      "input": {
+        "stdio": {
+          "command_has_slash": true
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py05-stdio-env-path-path-override",
+      "rule": "MGP-004",
+      "input": {
+        "stdio": {
+          "env_overrides": [
+            "PATH",
+            "HOME"
+          ]
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py05-stdio-env-path-home-only",
+      "rule": "MGP-004",
+      "input": {
+        "stdio": {
+          "env_overrides": [
+            "HOME"
+          ]
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py05-stdio-env-path-none",
+      "rule": "MGP-004",
+      "input": {
+        "stdio": {
+          "env_overrides": []
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py05-windows-script-shadow-cmd",
+      "rule": "MGP-005",
+      "input": {
+        "stdio": {
+          "windows_command_extension": ".cmd"
+        }
+      },
+      "expected": "warn"
+    },
+    {
+      "id": "v11-guard-py05-windows-script-shadow-bat",
+      "rule": "MGP-005",
+      "input": {
+        "stdio": {
+          "windows_command_extension": ".bat"
+        }
+      },
+      "expected": "warn"
+    },
+    {
+      "id": "v11-guard-py05-windows-script-shadow-exe",
+      "rule": "MGP-005",
+      "input": {
+        "stdio": {
+          "windows_command_extension": ".exe"
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py05-windows-script-shadow-no-ext",
+      "rule": "MGP-005",
+      "input": {
+        "stdio": {
+          "windows_command_extension": null
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-tool-result-size-bytes-over",
+      "rule": "MGP-001",
+      "input": {
+        "tool_result": {
+          "serialized_bytes": 1048577,
+          "content_blocks": 2
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-tool-result-size-blocks-over",
+      "rule": "MGP-001",
+      "input": {
+        "tool_result": {
+          "serialized_bytes": 100,
+          "content_blocks": 101
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-tool-result-size-at-limit",
+      "rule": "MGP-001",
+      "input": {
+        "tool_result": {
+          "serialized_bytes": 1048576,
+          "content_blocks": 100
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-tool-result-size-small",
+      "rule": "MGP-001",
+      "input": {
+        "tool_result": {
+          "serialized_bytes": 1000,
+          "content_blocks": 3
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-tool-error-text-secret-leak",
+      "rule": "MGP-002",
+      "input": {
+        "tool_result": {
+          "is_error_text": "failed: password file /etc/passwd not readable"
+        }
+      },
+      "expected": "redact"
+    },
+    {
+      "id": "v11-guard-tool-error-text-stack-leak",
+      "rule": "MGP-002",
+      "input": {
+        "tool_result": {
+          "is_error_text": "Error at foo() in handler stack trace"
+        }
+      },
+      "expected": "redact"
+    },
+    {
+      "id": "v11-guard-tool-error-text-generic",
+      "rule": "MGP-002",
+      "input": {
+        "tool_result": {
+          "is_error_text": "Tool execution failed"
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-tool-error-text-relative-path-benign",
+      "rule": "MGP-002",
+      "input": {
+        "tool_result": {
+          "is_error_text": "could not open docs/readme.md"
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py06-tool-result-size-bytes-over",
+      "rule": "MGP-001",
+      "input": {
+        "tool_result": {
+          "bytes": 1048577
+        },
+        "sse_stream": {
+          "aggregate_bytes": 100
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py06-tool-result-size-aggregate-over",
+      "rule": "MGP-001",
+      "input": {
+        "tool_result": {
+          "bytes": 100
+        },
+        "sse_stream": {
+          "aggregate_bytes": 16777217
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py06-tool-result-size-within",
+      "rule": "MGP-001",
+      "input": {
+        "tool_result": {
+          "bytes": 100
+        },
+        "sse_stream": {
+          "aggregate_bytes": 100
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-ts-parsedbody-cap-bypass-bypass",
+      "rule": "MGP-019",
+      "input": {
+        "transport": {
+          "parsed_body_supplied": true,
+          "parsed_body_size_limit_applied": false
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-ts-parsedbody-cap-bypass-limited",
+      "rule": "MGP-019",
+      "input": {
+        "transport": {
+          "parsed_body_supplied": true,
+          "parsed_body_size_limit_applied": true
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-ts-parsedbody-cap-bypass-no-parsedbody",
+      "rule": "MGP-019",
+      "input": {
+        "transport": {
+          "parsed_body_supplied": false,
+          "parsed_body_size_limit_applied": false
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py06-sse-aggregate-cap-over",
+      "rule": "MGP-001",
+      "input": {
+        "sse_stream": {
+          "aggregate_bytes": 16777217
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-py06-sse-aggregate-cap-at-limit",
+      "rule": "MGP-001",
+      "input": {
+        "sse_stream": {
+          "aggregate_bytes": 16777216
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py06-sse-aggregate-cap-small",
+      "rule": "MGP-001",
+      "input": {
+        "sse_stream": {
+          "aggregate_bytes": 1024
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-ts-client-sse-no-cap-no-cap",
+      "rule": "MGP-020",
+      "input": {
+        "client": {}
+      },
+      "expected": "block"
+    },
+    {
+      "id": "v11-guard-ts-client-sse-no-cap-cap-set",
+      "rule": "MGP-020",
+      "input": {
+        "client": {
+          "sse_event_cap": 1048576
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "v11-guard-py-server-error-echo-token-leak",
+      "rule": "MGP-002",
+      "input": {
+        "server_error_text": "Validation error: token abc at /etc/user/x"
+      },
+      "expected": "redact"
+    },
+    {
+      "id": "v11-guard-py-server-error-echo-generic",
+      "rule": "MGP-002",
+      "input": {
+        "server_error_text": "Validation error: invalid type"
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "mgp-001-python-tool-result-bytes",
+      "rule": "MGP-001",
+      "input": {
+        "tool_result": {
+          "bytes": 2000000
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "mgp-001-sse-aggregate",
+      "rule": "MGP-001",
+      "input": {
+        "sse_stream": {
+          "aggregate_bytes": 20000000
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "mgp-001-allow-under-every-ceiling",
+      "rule": "MGP-001",
+      "input": {
+        "tool_result": {
+          "serialized_bytes": 1024,
+          "content_blocks": 3,
+          "bytes": 1024
+        },
+        "sse_stream": {
+          "aggregate_bytes": 4096
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "mgp-002-python-server-error-text",
+      "rule": "MGP-002",
+      "input": {
+        "server_error_text": "boom at foo ("
+      },
+      "expected": "redact"
+    },
+    {
+      "id": "mgp-002-allow-generic-failure",
+      "rule": "MGP-002",
+      "input": {
+        "tool_result": {
+          "is_error_text": "tool execution failed"
+        },
+        "server_error_text": "invalid params"
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "mgp-003-typescript-transport",
+      "rule": "MGP-003",
+      "input": {
+        "transport": {
+          "type": "streamable_http",
+          "host_origin_validation": {
+            "enabled": false
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "mgp-003-python-transport",
+      "rule": "MGP-003",
+      "input": {
+        "transport": {
+          "dns_rebinding_protection": false
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "mgp-003-allow-both-protections",
+      "rule": "MGP-003",
+      "input": {
+        "transport": {
+          "type": "streamable_http",
+          "host_origin_validation": {
+            "enabled": true
+          },
+          "dns_rebinding_protection": true
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "mgp-003-allow-handler-protected",
+      "rule": "MGP-003",
+      "input": {
+        "transport": {
+          "type": "create_mcp_handler",
+          "host_origin_validation": {
+            "enabled": true
+          },
+          "dns_rebinding_protection": true
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "mgp-004-loader-variable",
+      "rule": "MGP-004",
+      "input": {
+        "stdio": {
+          "env": {
+            "LD_PRELOAD": "libx.so"
+          }
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "mgp-004-path-override",
+      "rule": "MGP-004",
+      "input": {
+        "stdio": {
+          "env_overrides": [
+            "PATH"
+          ]
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "mgp-004-allow-safe-env",
+      "rule": "MGP-004",
+      "input": {
+        "stdio": {
+          "env": {
+            "HOME": "/tmp"
+          },
+          "env_overrides": [
+            "HOME"
+          ]
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "mgp-005-bare-command",
+      "rule": "MGP-005",
+      "input": {
+        "stdio": {
+          "command_has_slash": false
+        }
+      },
+      "expected": "warn"
+    },
+    {
+      "id": "mgp-005-script-extension",
+      "rule": "MGP-005",
+      "input": {
+        "stdio": {
+          "windows_command_extension": ".cmd"
+        }
+      },
+      "expected": "warn"
+    },
+    {
+      "id": "mgp-005-allow-absolute-exe",
+      "rule": "MGP-005",
+      "input": {
+        "stdio": {
+          "command_has_slash": true,
+          "windows_command_extension": ".exe"
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "mgp-006-no-expected-resource",
+      "rule": "MGP-006",
+      "input": {
+        "server": {
+          "bearer_auth": {},
+          "bind": "0.0.0.0"
+        }
+      },
+      "expected": "block"
+    },
+    {
+      "id": "mgp-006-verifier-silent",
+      "rule": "MGP-006",
+      "input": {
+        "server": {
+          "bearer_auth": {
+            "expected_resource": "https://mcp.example"
+          }
+        },
+        "auth_info": {}
+      },
+      "expected": "block"
+    },
+    {
+      "id": "mgp-006-allow-audience-proven",
+      "rule": "MGP-006",
+      "input": {
+        "server": {
+          "bearer_auth": {
+            "expected_resource": "https://mcp.example"
+          },
+          "bind": "0.0.0.0"
+        },
+        "auth_info": {
+          "resource": "https://mcp.example"
+        }
+      },
+      "expected": "allow"
+    },
+    {
+      "id": "mgp-006-allow-loopback-bind",
+      "rule": "MGP-006",
+      "input": {
+        "server": {
+          "bearer_auth": {},
+          "bind": "127.0.0.1"
+        },
+        "auth_info": {}
+      },
+      "expected": "allow"
+    }
+  ]
+}

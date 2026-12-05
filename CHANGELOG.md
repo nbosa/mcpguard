@@ -8,6 +8,47 @@ The release channel is named in the version banner: `mcp-guard --version`
 prints the semantic version and the channel codename, for example
 `mcp-guard 1.0.0 (oss)`.
 
+## [Unreleased]
+
+### Added
+
+- A bundled policy pack, `src/mcp_guard/data/pack/mcp-guard-pack.yaml`, holding
+  68 rules after de-duplication of 87 inputs: 23 enforceable rules with a
+  machine `match` block and 45 advisory rules that record audit findings
+  against third-party MCP code at a pinned commit. Sixteen input rules were
+  merged into a rule describing the same control and three were dropped; every
+  rule names its origin and cites at least one pinned `file:line`.
+- The pack loader module `mcp_guard.pack`, which reads the pack with the in-tree
+  `yamlmini` reader (no PyYAML), validates it, and evaluates an enforceable
+  rule against an event. Evaluating an advisory rule raises
+  `AdvisoryRuleError` rather than returning `allow`. Evaluation fails closed:
+  a loopback URL is parsed rather than pattern-matched, a missing or empty
+  field never compares equal to another missing or empty field, an allowlist
+  that is absent or is not a list proves nothing, and a `matches_regex`
+  pattern is compiled and ReDoS-checked when the pack is loaded.
+- Documentation of the pack, its two rule kinds and its schema in
+  `docs/en/policy-pack.md`.
+
+### Fixed
+
+- The pack evaluator no longer treats two empty strings as the same identifier
+  under `not_equal_field`, no longer counts a URL with an out-of-range or
+  non-numeric port or a C1 control character as loopback, and no longer
+  accepts a standalone `not_loopback: false` or `host_not_loopback: false`
+  leaf (which would match every event). `host_not_loopback` checks a concrete
+  `url` or `uri` before trusting a `host_is_loopback` flag, and only honours
+  that flag for an `http` scheme, so a `file` or `javascript` redirect URI
+  cannot be exempted. `MGP-009` uses case-insensitive `scheme_not_in:
+  ['https']` instead of a case-sensitive `equals: 'http'`.
+
+### Changed
+
+- Packaging: the pack file is listed in `[tool.setuptools.package-data]` and in
+  `MANIFEST.in`, so it ships with the package.
+- Packaging: `[project.urls]` now names the repository that publishes the
+  release, for `Homepage`, `Documentation` and `Repository`. The version is
+  unchanged.
+
 ## [1.0.0] - 2026-10-27
 
 The first public, MIT-licensed release of `mcp-guard`. The release channel
