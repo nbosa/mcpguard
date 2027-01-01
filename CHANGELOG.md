@@ -6,9 +6,11 @@ follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 The release channel is named in the version banner: `mcp-guard --version`
 prints the semantic version and the channel codename, for example
-`mcp-guard 1.0.0 (oss)`.
+`mcp-guard 1.1.0 (oss)`.
 
 ## [Unreleased]
+
+## [1.1.0] - 2027-01-01
 
 ### Added
 
@@ -46,8 +48,8 @@ prints the semantic version and the channel codename, for example
 - Packaging: the pack file is listed in `[tool.setuptools.package-data]` and in
   `MANIFEST.in`, so it ships with the package.
 - Packaging: `[project.urls]` now names the repository that publishes the
-  release, for `Homepage`, `Documentation` and `Repository`. The version is
-  unchanged.
+  release, for `Homepage`, `Documentation` and `Repository`.
+- The package version is `1.1.0`.
 
 ## [1.0.0] - 2026-10-27
 

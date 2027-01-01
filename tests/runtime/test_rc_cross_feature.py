@@ -830,4 +830,4 @@ def test_the_version_is_one_number_everywhere(capsys: pytest.CaptureFixture[str]
     assert caught.value.code == 0
     printed = capsys.readouterr().out.strip()
     assert printed.startswith(f"mcp-guard {__version__}"), printed
-    assert __version__ == "1.0.0", __version__
+    assert __version__ == "1.1.0", __version__

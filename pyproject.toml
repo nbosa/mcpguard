@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mcp-guard"
-version = "1.0.0"
+version = "1.1.0"
 description = "Unified security guardrails and runtime proxy for Model Context Protocol agents."
 readme = "README.md"
 requires-python = ">=3.11"
