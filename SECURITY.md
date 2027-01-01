@@ -4,12 +4,12 @@
 
 | Version | Supported |
 | --- | --- |
-| 1.1.0 (channel `oss`) | yes |
+| 1.1.1 (channel `oss`) | yes |
 | older releases | no |
 
 Security fixes are published for the latest release only. The project follows
 Semantic Versioning, so a fix that changes behaviour in a breaking way will be
-published as a new major version rather than as a patch to `1.1.0`.
+published as a new major version rather than as a patch to `1.1.1`.
 
 The core package is Python 3.11 and the standard library. The `proxy` extra
 pulls in the MCP SDK, which is a third-party dependency with its own release

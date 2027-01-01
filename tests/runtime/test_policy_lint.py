@@ -406,7 +406,7 @@ def test_the_sarif_document_has_the_shape_of_sarif() -> None:
     assert document["$schema"].endswith("sarif-2.1.0.json")
     run = document["runs"][0]
     assert run["tool"]["driver"]["name"] == "mcp-guard policy-lint"
-    assert run["tool"]["driver"]["version"] == "1.1.0"
+    assert run["tool"]["driver"]["version"] == "1.1.1"
     assert len(run["results"]) == len(report.findings)
 
 
