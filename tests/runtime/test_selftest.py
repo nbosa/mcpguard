@@ -252,7 +252,7 @@ def test_the_command_writes_json(capsys: pytest.CaptureFixture[str]) -> None:
 def test_the_command_reports_the_version(capsys: pytest.CaptureFixture[str]) -> None:
     main(["selftest", "--json"])
     document = json.loads(capsys.readouterr().out)
-    assert document["version"] == "1.1.0"
+    assert document["version"] == "1.1.1"
 
 
 def test_the_command_refuses_a_second_positional_argument(

@@ -50,7 +50,7 @@ def pyproject() -> dict:
 # -- the version -----------------------------------------------------------
 
 def test_the_version_is_the_release_version() -> None:
-    assert __version__ == "1.1.0"
+    assert __version__ == "1.1.1"
 
 
 def test_the_version_is_one_number_in_the_metadata() -> None:

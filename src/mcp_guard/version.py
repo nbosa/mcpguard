@@ -10,9 +10,9 @@ from __future__ import annotations
 __all__ = ["VERSION", "VERSION_STRING", "__version__", "RELEASE_CODENAME"]
 
 #: Semantic version tuple.
-VERSION = (1, 1, 0)
+VERSION = (1, 1, 1)
 
-#: Dotted version string, e.g. ``"1.1.0"``.
+#: Dotted version string, e.g. ``"1.1.1"``.
 VERSION_STRING = ".".join(str(part) for part in VERSION)
 
 #: PEP 440 style alias.
