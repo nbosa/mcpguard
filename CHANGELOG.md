@@ -10,6 +10,19 @@ prints the semantic version and the channel codename, for example
 
 ## [Unreleased]
 
+### Fixed
+
+- The proxy no longer crashes at startup when the upstream advertises
+  resources, prompts or completions. The relaying handlers were registered
+  under names that `_build_server` did not look for.
+- `resources/read`, `prompts/get` and `completion/complete` now reach the
+  upstream when a policy allows them. Their parameters were passed in a form
+  that raised `TypeError`.
+- Relayed `resources/*`, `prompts/*` and `completion/*` requests now have the
+  upstream deadline, the oversize-answer handling and an audit record, whether
+  they are allowed or refused. They are still denied unless a policy names
+  them in `methods.allow`.
+
 ## [1.1.0] - 2027-01-01
 
 ### Added
