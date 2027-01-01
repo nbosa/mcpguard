@@ -58,9 +58,10 @@ async def proxy_session(
     audit: str | Path | None = None,
     extra: Sequence[str] = (),
     base_dir: str | Path | None = None,
+    upstream: Sequence[str] | None = None,
 ) -> AsyncIterator[ClientSession]:
     """Run the proxy and yield a client session that talks to it."""
-    command = proxy_command(policy, audit, extra)
+    command = proxy_command(policy, audit, extra, upstream)
     parameters = StdioServerParameters(
         command=command[0],
         args=command[1:],

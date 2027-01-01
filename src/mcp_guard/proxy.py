@@ -794,29 +794,111 @@ class MCPGuardProxy:
         )
         return result
 
-    # -- pass-through methods are generated below ------------------------
+    # -- pass-through methods ---------------------------------------------
+    async def _relay(
+        self, ctx: ServerRequestContext[Any], params: Any, method: str, name: str, call: Any
+    ) -> Any:
+        """Relay one request the policy filters by method name only.
 
-#: Every MCP method the proxy relays without judging it: the handler name the SDK
-#: looks for, the MCP method name the policy filters, and how the request
-#: parameters turn into a call on the upstream client session.  Six handlers that
-#: differ only in those three things are six rows of a table, not six methods.
+        The method is denied unless the policy names it.  A relayed request has
+        the same deadline, oversize-answer handling and audit record as a tool
+        call, because it reaches the same upstream.
+        """
+        self._client_session = ctx.session
+        arguments: dict[str, Any] = (
+            {}
+            if params is None
+            else params.model_dump(
+                mode="json", by_alias=True, exclude_none=True, exclude={"meta"}
+            )
+        )
+
+        def audit(decision: str, reason: str, **extra: Any) -> None:
+            self._audit(
+                method=method,
+                tool_name=None,
+                arguments=arguments,
+                decision=decision,
+                reason=reason,
+                **extra,
+            )
+
+        try:
+            self._check_method_allowed(method)
+        except MCPError as exc:
+            audit(DENY, exc.data["reason"])
+            raise
+        assert self._upstream is not None
+        started = time.perf_counter()
+
+        def latency() -> float:
+            return (time.perf_counter() - started) * 1000.0
+
+        try:
+            with anyio.fail_after(self.config.upstream_timeout):
+                result = await self._call_upstream(name, **call(params))
+        except TimeoutError:
+            reason = (
+                f"the upstream did not answer within {self._timeout_text()}: the request was "
+                "abandoned"
+            )
+            audit("allow", reason, upstream_latency_ms=latency(), outcome=OUTCOME_TIMEOUT)
+            raise MCPError(
+                code=UPSTREAM_TIMEOUT_CODE,
+                message=f"upstream timeout: {reason}",
+                data={
+                    "code": UPSTREAM_TIMEOUT_CODE,
+                    "reason": reason,
+                    "session_id": self.config.session_id,
+                },
+            ) from None
+        except UpstreamLineTooLarge as exc:
+            reason = self._discard_reason(exc.chars)
+            audit("allow", reason, upstream_latency_ms=latency(), outcome=OUTCOME_UPSTREAM_ERROR)
+            raise self._discard_error(reason) from None
+        except MCPError as exc:
+            audit(
+                "allow",
+                f"the upstream returned an error: {exc.message}",
+                upstream_latency_ms=latency(),
+                outcome=OUTCOME_UPSTREAM_ERROR,
+            )
+            raise
+        audit("allow", f"method {method!r} is allowed by policy", upstream_latency_ms=latency())
+        return result
+
+
+#: Every MCP method the proxy relays without judging its content: the handler
+#: name ``_build_server`` looks for, the MCP method name the policy filters, the
+#: call on the upstream client session, and how the request parameters turn into
+#: the **keyword arguments** of that call.  Six handlers that differ only in
+#: those things are six rows of a table, not six methods.
 PASSTHROUGH: dict[str, tuple[str, str, Any]] = {
-    "on_list_resources": ("resources/list", "list_resources", lambda p: {"params": p}),
-    "on_list_resource_templates": ("resources/templates/list", "list_resource_templates", lambda p: {"params": p}),
-    "on_read_resource": ("resources/read", "read_resource", lambda p: (p.uri,)),
-    "on_list_prompts": ("prompts/list", "list_prompts", lambda p: {"params": p}),
-    "on_get_prompt": ("prompts/get", "get_prompt", lambda p: (p.name, p.arguments)),
-    "on_completion": ("completion/complete", "complete", lambda p: (p.ref, p.argument, p.context_arguments)),
+    "_on_list_resources": ("resources/list", "list_resources", lambda p: {"params": p}),
+    "_on_list_resource_templates": (
+        "resources/templates/list", "list_resource_templates", lambda p: {"params": p},
+    ),
+    "_on_read_resource": ("resources/read", "read_resource", lambda p: {"uri": p.uri}),
+    "_on_list_prompts": ("prompts/list", "list_prompts", lambda p: {"params": p}),
+    "_on_get_prompt": (
+        "prompts/get", "get_prompt", lambda p: {"name": p.name, "arguments": p.arguments},
+    ),
+    "_on_completion": (
+        "completion/complete",
+        "complete",
+        lambda p: {
+            "ref": p.ref,
+            "argument": {"name": p.argument.name, "value": p.argument.value},
+            "context_arguments": p.context.arguments if p.context is not None else None,
+        },
+    ),
 }
 
 def _passthrough(method: str, name: str, call: Any) -> Any:
-    """Build one relaying handler: filter the method, then forward the request."""
+    """Build one relaying handler from its row of :data:`PASSTHROUGH`."""
 
     async def handler(self: "MCPGuardProxy", ctx: ServerRequestContext[Any], params: Any) -> Any:
-        self._client_session = ctx.session
-        self._check_method_allowed(method)
-        assert self._upstream is not None
-        return await getattr(self._upstream, name)(**call(params))
+        return await self._relay(ctx, params, method, name, call)
 
     return handler
 
