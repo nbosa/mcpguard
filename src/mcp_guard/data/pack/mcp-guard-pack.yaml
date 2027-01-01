@@ -1,0 +1,1305 @@
+# mcp-guard policy pack -- one merged, de-duplicated rule set.
+#
+# Read by mcp_guard.pack with the in-tree yamlmini reader, so this file
+# stays inside the supported YAML subset: block mappings and sequences,
+# quoted scalars and single-line flow lists.  No anchors, no tags.
+#
+# kind: enforceable -- carries a machine match block and is evaluated.
+# kind: advisory   -- an audit finding against third-party MCP code at a
+#                     pinned commit; it has no match block and is never
+#                     evaluated at runtime.
+version: "1"
+pack: mcp-guard-policy-pack
+description: 'Merged from five input packs: one machine-evaluable SDK audit pack and four upstream-findings packs.  Every rule names its origin and cites a pinned upstream file and line.'
+rules:
+  - id: 'MGP-001'
+    kind: 'enforceable'
+    title: 'Tool results and SSE streams must stay under the output byte and content-block ceilings'
+    severity: 'medium'
+    action: 'block'
+    description: 'No byte ceiling exists on either side of a tool result: the TypeScript server has no output cap at all, and the Python client caps a single SSE event but tracks no aggregate. A stream of compliant events, or one unbounded JSON-mode body, exhausts host memory.'
+    remediation: 'Cap a tool result on the server (bytes and content-block count) and cap the aggregate bytes of an SSE response on the client, in addition to the per-event cap; truncate or paginate instead of relaying an oversize result.'
+    message: 'Tool result or SSE stream exceeds the output ceiling; truncate or paginate'
+    match:
+      any:
+        - field: 'tool_result.serialized_bytes'
+          greater_than: 1048576
+        - field: 'tool_result.content_blocks'
+          greater_than: 100
+        - field: 'tool_result.bytes'
+          greater_than: 1048576
+        - field: 'sse_stream.aggregate_bytes'
+          greater_than: 16777216
+    origin:
+      pack: 'sdk'
+      id: 'guard-tool-result-size'
+      finding: 'TS-08'
+    source:
+      - repo: 'modelcontextprotocol/typescript-sdk'
+        commit: '1e608caeb5130b2ad0fa067c84b26a038c1c6e36'
+        citations: ['packages/server/src/server/mcp.ts:89']
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: 'd7845c073a2b9ba5ab2817ecf93d3e45ef24cd14'
+        citations: ['src/mcp/client/streamable_http.py:61']
+    merged_from: ['sdk:guard-py06-tool-result-size', 'sdk:guard-py06-sse-aggregate-cap']
+  - id: 'MGP-002'
+    kind: 'enforceable'
+    title: 'Model-visible error text must not carry internal detail (paths, credentials, stack shapes)'
+    severity: 'medium'
+    action: 'redact'
+    description: 'Handler, parse and validation errors are copied verbatim into results the model reads: the TypeScript tool-error path, the Python Streamable HTTP parse and validation responses, the in-process DirectDispatcher default, and several upstream server paths that interpolate absolute paths and allowed-directory lists into model-visible failures.'
+    remediation: 'Log the full detail server-side and return a generic failure to the client; never interpolate exception text, absolute paths or the allowed-directory list into a model-visible result.'
+    message: 'Error text may leak internals; replace with a generic failure'
+    match:
+      any:
+        - field: 'tool_result.is_error_text'
+          matches_regex: '(password|secret|token|/etc/|/home/|stack|at\s+\w+\s+\()'
+        - field: 'server_error_text'
+          matches_regex: '(password|secret|token|/etc/|/home/|stack|at\s+\w+\s+\()'
+    origin:
+      pack: 'sdk'
+      id: 'guard-tool-error-text'
+      finding: 'TS-08'
+    source:
+      - repo: 'modelcontextprotocol/typescript-sdk'
+        commit: '1e608caeb5130b2ad0fa067c84b26a038c1c6e36'
+        citations: ['packages/server/src/server/mcp.ts:320']
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: 'd7845c073a2b9ba5ab2817ecf93d3e45ef24cd14'
+        citations: ['src/mcp/server/streamable_http.py:583']
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/resources/index.ts:34-43', 'src/everything/resources/files.ts:97-101', 'src/time/src/mcp_server_time/server.py:118-123', 'src/time/src/mcp_server_time/server.py:390-399', 'src/filesystem/lib.ts:522-528', 'src/filesystem/lib.ts:535-539', 'src/filesystem/file-resources.ts:197-224']
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: '77001c96f9507be0f4d009b83210a384a5e08bda'
+        citations: ['src/mcp/shared/direct_dispatcher.py:114-116', 'src/mcp/shared/direct_dispatcher.py:276-284', 'src/mcp/shared/direct_dispatcher.py:314']
+    merged_from: ['sdk:guard-py-server-error-echo', 'muse15:P-631-13', 'muse17:P-657-02', 'muse20:P-689-12']
+  - id: 'MGP-003'
+    kind: 'enforceable'
+    title: 'An MCP HTTP transport must have Host/Origin (DNS-rebinding) validation enabled'
+    severity: 'high'
+    action: 'block'
+    description: 'DNS-rebinding protection is off by default on a bare TypeScript transport and in createMcpHandler, and a Python TransportSecurityMiddleware built without settings disables it, so a browser-shaped cross-origin request can reach an unauthenticated local server.'
+    remediation: 'Default the protection on for loopback binds with an explicit opt-out for remote binds, and set allowed_hosts/allowed_origins on every transport that serves HTTP.'
+    message: 'HTTP transport without Host/Origin validation; a rebinding attack can reach it'
+    match:
+      any:
+        - all:
+            - field: 'transport.type'
+              in: ['streamable_http', 'create_mcp_handler']
+            - field: 'transport.host_origin_validation.enabled'
+              equals: false
+        - all:
+            - field: 'transport.type'
+              not_equals: 'stdio'
+            - field: 'transport.dns_rebinding_protection'
+              not_equals: true
+            - field: 'transport.host_origin_validation.enabled'
+              not_equals: true
+    origin:
+      pack: 'sdk'
+      id: 'guard-dns-rebinding'
+      finding: 'TS-04'
+    source:
+      - repo: 'modelcontextprotocol/typescript-sdk'
+        commit: '1e608caeb5130b2ad0fa067c84b26a038c1c6e36'
+        citations: ['packages/server/src/server/streamableHttp.ts:296']
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: 'd7845c073a2b9ba5ab2817ecf93d3e45ef24cd14'
+        citations: ['src/mcp/server/transport_security.py:48']
+    merged_from: ['sdk:guard-py04-dns-rebinding-default']
+  - id: 'MGP-004'
+    kind: 'enforceable'
+    title: 'A stdio child environment must not set loader or code-injection variables, including PATH'
+    severity: 'high'
+    action: 'block'
+    description: 'The caller environment is spread over the safe default allowlist in both SDKs, so an untrusted config can set LD_PRELOAD, NODE_OPTIONS, PYTHONPATH and similar loader variables, or override PATH and redirect every later bare-command lookup.'
+    remediation: 'Add an allowEnvOverride list and refuse loader variables unless the host opts in; never let a server environment override PATH by default.'
+    message: 'Stdio env sets a loader, code-injection or PATH variable'
+    match:
+      any:
+        - field: 'stdio.env'
+          keys_intersect: ['LD_PRELOAD', 'LD_LIBRARY_PATH', 'NODE_OPTIONS', 'PYTHONPATH', 'DYLD_INSERT_LIBRARIES', 'PATH']
+        - field: 'stdio.env_overrides'
+          contains: 'PATH'
+        - field: 'stdio.env_overrides'
+          contains: 'LD_PRELOAD'
+        - field: 'stdio.env_overrides'
+          contains: 'LD_LIBRARY_PATH'
+        - field: 'stdio.env_overrides'
+          contains: 'NODE_OPTIONS'
+        - field: 'stdio.env_overrides'
+          contains: 'PYTHONPATH'
+        - field: 'stdio.env_overrides'
+          contains: 'DYLD_INSERT_LIBRARIES'
+    origin:
+      pack: 'sdk'
+      id: 'guard-stdio-env'
+      finding: 'TS-07'
+    source:
+      - repo: 'modelcontextprotocol/typescript-sdk'
+        commit: '1e608caeb5130b2ad0fa067c84b26a038c1c6e36'
+        citations: ['packages/client/src/client/stdio.ts:82']
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: 'd7845c073a2b9ba5ab2817ecf93d3e45ef24cd14'
+        citations: ['src/mcp/client/stdio.py:129']
+    merged_from: ['sdk:guard-py05-stdio-env-path']
+  - id: 'MGP-005'
+    kind: 'enforceable'
+    title: 'A stdio command must resolve to a pinned absolute executable, not a PATH or script-extension lookup'
+    severity: 'low'
+    action: 'warn'
+    description: 'A bare command is resolved by a PATH search, and on Windows the resolver tries .cmd/.bat before .exe, so whoever controls PATH, the working directory or a planted script file controls which binary runs.'
+    remediation: 'Resolve the command once, log the resolved path and require an absolute path or an explicit extension; try .exe before .cmd/.bat in strict mode.'
+    message: 'Stdio command resolves through PATH or a script extension; pin it'
+    match:
+      any:
+        - field: 'stdio.command_has_slash'
+          equals: false
+        - field: 'stdio.windows_command_extension'
+          in: ['.cmd', '.bat', '.ps1']
+    origin:
+      pack: 'sdk'
+      id: 'guard-py05-stdio-path'
+      finding: 'PY-05'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: 'd7845c073a2b9ba5ab2817ecf93d3e45ef24cd14'
+        citations: ['src/mcp/client/stdio.py:343', 'src/mcp/os/win32/utilities.py:71']
+    merged_from: ['sdk:guard-py05-windows-script-shadow']
+  - id: 'MGP-006'
+    kind: 'enforceable'
+    title: 'A bearer gate must verify the token audience against this server''s resource'
+    severity: 'medium'
+    action: 'block'
+    description: 'Without expectedResource the bearer gate performs no audience check, even on a non-loopback bind; and setting it proves nothing when the verifier never populates AuthInfo.resource, because the comparison is then vacuous.'
+    remediation: 'Set expectedResource on every non-loopback server and have the verifier report AuthInfo.resource from the token audience, or reject the token.'
+    message: 'Bearer gate does not prove the token audience for this resource'
+    match:
+      any:
+        - all:
+            - field: 'server.bearer_auth.expected_resource'
+              present: false
+            - field: 'server.bind'
+              present: true
+            - field: 'server.bind'
+              not_loopback: true
+        - all:
+            - field: 'auth_info'
+              present: true
+            - field: 'server.bearer_auth.expected_resource'
+              present: true
+            - field: 'auth_info.resource'
+              not_equal_field: 'server.bearer_auth.expected_resource'
+    origin:
+      pack: 'sdk'
+      id: 'guard-verifier-resource'
+      finding: 'TS-03'
+    source:
+      - repo: 'modelcontextprotocol/typescript-sdk'
+        commit: '1e608caeb5130b2ad0fa067c84b26a038c1c6e36'
+        citations: ['packages/server/src/server/middleware/bearerAuth.ts:163']
+    merged_from: ['sdk:guard-audience-required']
+  - id: 'MGP-007'
+    kind: 'enforceable'
+    title: 'OAuth discovery chain must be HTTPS, loopback excepted'
+    severity: 'medium'
+    action: 'block'
+    description: 'TLS is enforced only on the token endpoint, not on the discovery chain. A plaintext PRM/AS document can rewrite the authorization, registration and token endpoints.'
+    remediation: 'Generalise the token-endpoint TLS check to authorization, registration and token endpoints after metadata parsing, and again in registerClient/startAuthorization.'
+    message: 'Non-HTTPS OAuth endpoint in discovery chain; token-endpoint TLS alone is insufficient'
+    match:
+      any:
+        - field: 'oauth.metadata.authorization_endpoint'
+          scheme_not_in: ['https']
+          unless_loopback: true
+        - field: 'oauth.metadata.registration_endpoint'
+          scheme_not_in: ['https']
+          unless_loopback: true
+        - field: 'oauth.metadata.token_endpoint'
+          scheme_not_in: ['https']
+          unless_loopback: true
+    origin:
+      pack: 'sdk'
+      id: 'guard-ts01-https-discovery'
+      finding: 'TS-01'
+    source:
+      - repo: 'modelcontextprotocol/typescript-sdk'
+        commit: '1e608caeb5130b2ad0fa067c84b26a038c1c6e36'
+        citations: ['packages/client/src/client/auth.ts:915']
+  - id: 'MGP-008'
+    kind: 'enforceable'
+    title: '401 resource_metadata must not silently steer to a cross-origin AS'
+    severity: 'medium'
+    action: 'block'
+    description: 'A 401-supplied resource_metadata URL is followed without requiring it to be same-origin with the MCP server URL or consistent with well-known discovery.'
+    remediation: 'Ignore a cross-origin resource_metadata URL (fall through to well-known discovery) unless explicitly opted in, and require identical authorization_servers[0] when both documents resolve.'
+    message: 'Cross-origin resource_metadata in 401 challenge; fall back to well-known discovery'
+    match:
+      all:
+        - field: 'http.www_authenticate.resource_metadata'
+          present: true
+        - field: 'http.www_authenticate.resource_metadata.origin'
+          not_equal_field: 'mcp.server_url.origin'
+    origin:
+      pack: 'sdk'
+      id: 'guard-metadata-origin'
+      finding: 'TS-02'
+    source:
+      - repo: 'modelcontextprotocol/typescript-sdk'
+        commit: '1e608caeb5130b2ad0fa067c84b26a038c1c6e36'
+        citations: ['packages/client/src/client/auth.ts:1564']
+  - id: 'MGP-009'
+    kind: 'enforceable'
+    title: 'AS metadata endpoints must share the issuer origin and be HTTPS'
+    severity: 'medium'
+    action: 'block'
+    description: 'The client checks the issuer string but does not require metadata endpoints to share the issuer origin or to be HTTPS, so a truthful-issuer document can point token/registration endpoints at another host.'
+    remediation: 'After issuer validation, require every metadata endpoint netloc to equal the issuer netloc and HTTPS unless the issuer host is loopback.'
+    message: 'AS metadata endpoint outside issuer origin or over plaintext HTTP'
+    match:
+      any:
+        - field: 'oauth.metadata.endpoint_origin'
+          not_equal_field: 'oauth.metadata.issuer_origin'
+        - field: 'oauth.discovery.scheme'
+          scheme_not_in: ['https']
+          host_not_loopback: true
+    origin:
+      pack: 'sdk'
+      id: 'guard-py02-metadata-endpoint-origin'
+      finding: 'PY-02'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: 'd7845c073a2b9ba5ab2817ecf93d3e45ef24cd14'
+        citations: ['src/mcp/client/auth/oauth2.py:594']
+  - id: 'MGP-010'
+    kind: 'enforceable'
+    title: 'Security-weakening issuer-validation opt-outs must not be enabled'
+    severity: 'high'
+    action: 'block'
+    description: 'skipIssuerMetadataValidation is documented as security-weakening. A host enabling it removes the issuer echo check that otherwise stops metadata mix-up.'
+    remediation: 'Remove the opt-out in production; if a non-conformant AS genuinely requires it, scope it to one pinned issuer and log it.'
+    message: 'skipIssuerMetadataValidation enabled; issuer metadata is not validated'
+    match:
+      field: 'client.auth.skip_issuer_metadata_validation'
+      equals: true
+    origin:
+      pack: 'sdk'
+      id: 'guard-skip-issuer-validation'
+      finding: 'TS-01'
+    source:
+      - repo: 'modelcontextprotocol/typescript-sdk'
+        commit: '1e608caeb5130b2ad0fa067c84b26a038c1c6e36'
+        citations: ['packages/client/src/client/auth.ts:1040']
+  - id: 'MGP-011'
+    kind: 'enforceable'
+    title: 'Legacy SSE POST must carry the sessionId issued on the endpoint event'
+    severity: 'medium'
+    action: 'block'
+    description: 'The legacy SSE transport generates and advertises a sessionId but its POST handler never compares the query sessionId to it, unlike Streamable HTTP validateSession.'
+    remediation: 'At the top of handlePostMessage, before parsing the body, return 404 when the posted sessionId differs from this._sessionId.'
+    message: 'Legacy SSE POST without matching sessionId'
+    match:
+      all:
+        - field: 'transport.type'
+          equals: 'legacy_sse'
+        - field: 'http.request.query.session_id'
+          not_equal_field: 'transport.session_id'
+    origin:
+      pack: 'sdk'
+      id: 'guard-legacy-sse-session'
+      finding: 'TS-05'
+    source:
+      - repo: 'modelcontextprotocol/typescript-sdk'
+        commit: '1e608caeb5130b2ad0fa067c84b26a038c1c6e36'
+        citations: ['packages/server-legacy/src/sse/sse.ts:104']
+  - id: 'MGP-012'
+    kind: 'enforceable'
+    title: 'Streamable HTTP sessions should expire and bind to the creating credential'
+    severity: 'low'
+    action: 'warn'
+    description: 'A Streamable session ID is a long-lived, unbound bearer string at the transport layer: whoever holds it can drive POST/GET/DELETE for the life of the transport instance.'
+    remediation: 'Add sessionTtlMs and an optional sessionAuthBinding (token-subject fingerprint recorded at initialize, checked in validateSession, rotated on re-authentication).'
+    message: 'Streamable session without expiry or auth binding; leaked session ID is valid for transport lifetime'
+    match:
+      all:
+        - field: 'transport.session.ttl_ms'
+          present: false
+        - field: 'transport.session.auth_binding'
+          present: false
+    origin:
+      pack: 'sdk'
+      id: 'guard-session-binding'
+      finding: 'TS-06'
+    source:
+      - repo: 'modelcontextprotocol/typescript-sdk'
+        commit: '1e608caeb5130b2ad0fa067c84b26a038c1c6e36'
+        citations: ['packages/server/src/server/streamableHttp.ts:1068']
+  - id: 'MGP-013'
+    kind: 'enforceable'
+    title: 'Direct Python Streamable transport must set an idle timeout explicitly'
+    severity: 'low'
+    action: 'warn'
+    description: 'The session manager defaults to a 30-minute idle timeout and 10,000 sessions, but direct use of StreamableHTTPServerTransport defaults idle_timeout to None, so a session can live indefinitely unless the host sets it.'
+    remediation: 'Always pass an explicit idle_timeout when constructing a transport directly, matching the manager default or stricter.'
+    message: 'Direct Streamable transport without idle_timeout; set it explicitly'
+    match:
+      all:
+        - field: 'transport.type'
+          equals: 'direct_streamable_http'
+        - field: 'transport.session_idle_timeout'
+          present: false
+    origin:
+      pack: 'sdk'
+      id: 'guard-py-direct-transport-idle-timeout'
+      finding: 'PY-08'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: 'd7845c073a2b9ba5ab2817ecf93d3e45ef24cd14'
+        citations: ['src/mcp/server/streamable_http.py:171']
+  - id: 'MGP-014'
+    kind: 'enforceable'
+    title: 'Stdio command from untrusted config without an allowlist must not spawn'
+    severity: 'high'
+    action: 'block'
+    description: 'No absolute-path or allowlist requirement exists on the stdio command, so a host loading it from an untrusted mcp.json, repo file or model output gets arbitrary code execution as the host user.'
+    remediation: 'Add an opt-in allowedCommands list (exact commands or absolute paths) and throw before spawn when it is set and the command is not listed.'
+    message: 'Stdio command from untrusted config without an allowlist'
+    match:
+      all:
+        - field: 'transport.type'
+          equals: 'stdio'
+        - field: 'stdio.command_source'
+          in: ['untrusted_config', 'model_output', 'repo_file']
+        - field: 'stdio.allowed_commands'
+          present: false
+    origin:
+      pack: 'sdk'
+      id: 'guard-stdio-allowlist'
+      finding: 'TS-07'
+    source:
+      - repo: 'modelcontextprotocol/typescript-sdk'
+        commit: '1e608caeb5130b2ad0fa067c84b26a038c1c6e36'
+        citations: ['packages/client/src/client/stdio.ts:136']
+  - id: 'MGP-015'
+    kind: 'enforceable'
+    title: 'Python server with resource_server_url must enable validate_token_resource'
+    severity: 'medium'
+    action: 'block'
+    description: 'validate_token_resource defaults to unset (warning-only, behaves as False). A token issued for another resource server is then accepted, subject only to required scopes.'
+    remediation: 'Default validate_token_resource to True when resource_server_url is set, keeping an explicit False opt-out for verifiers that check aud themselves.'
+    message: 'Refuse tokens not issued for this resource_server_url; set validate_token_resource=true or check aud in the verifier'
+    match:
+      all:
+        - field: 'server_auth.resource_server_url_set'
+          equals: true
+        - field: 'server_auth.validate_token_resource'
+          not_equals: true
+    origin:
+      pack: 'sdk'
+      id: 'guard-py01-token-resource-check'
+      finding: 'PY-01'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: 'd7845c073a2b9ba5ab2817ecf93d3e45ef24cd14'
+        citations: ['src/mcp/server/auth/settings.py:48']
+  - id: 'MGP-016'
+    kind: 'enforceable'
+    title: 'RFC 8707 resource indicator must name this server'
+    severity: 'medium'
+    action: 'block'
+    description: 'The resource indicator is carried through authorize/token with no comparison to the server''s own issuer/resource URL, so a token can be minted for an unrelated resource.'
+    remediation: 'Raise invalid_target in authorize/token when resource does not equal the server''s own issuer/resource URL.'
+    message: 'RFC 8707 resource does not name this server (invalid_target)'
+    match:
+      field: 'oauth.request.resource'
+      not_equal_field: 'server.own_resource_url'
+    origin:
+      pack: 'sdk'
+      id: 'guard-resource-indicator'
+      finding: 'PY-03'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: 'd7845c073a2b9ba5ab2817ecf93d3e45ef24cd14'
+        citations: ['src/mcp/server/auth/handlers/authorize.py:201']
+  - id: 'MGP-017'
+    kind: 'enforceable'
+    title: 'An authorization code already consumed must not exchange twice'
+    severity: 'medium'
+    action: 'block'
+    description: 'The token handler loads and exchanges a code with no delete/revoke call, so single-use depends entirely on each provider implementation deleting on exchange.'
+    remediation: 'Add an optional revoke_authorization_code hook, call it after a successful exchange, and treat a second presentation as invalid_grant plus revoke derived tokens.'
+    message: 'Authorization code already consumed'
+    match:
+      all:
+        - field: 'token_request.grant_type'
+          equals: 'authorization_code'
+        - field: 'token_request.code_replay'
+          equals: true
+    origin:
+      pack: 'sdk'
+      id: 'guard-auth-code-reuse'
+      finding: 'PY-07'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: 'd7845c073a2b9ba5ab2817ecf93d3e45ef24cd14'
+        citations: ['src/mcp/server/auth/handlers/token.py:144']
+  - id: 'MGP-018'
+    kind: 'enforceable'
+    title: 'DCR redirect URIs must have no fragment and be HTTPS unless loopback'
+    severity: 'medium'
+    action: 'block'
+    description: 'The registration handler never inspects redirect_uris, so a fragment URI or a plaintext non-loopback URI can be registered and later receive an authorization code.'
+    remediation: 'In register, reject any redirect_uri with a fragment and any non-HTTPS non-loopback URI (native clients: loopback only; web clients: HTTPS only).'
+    message: 'DCR redirect_uri with fragment or plaintext non-loopback scheme'
+    match:
+      any:
+        - field: 'dcr.redirect_uri.fragment_present'
+          equals: true
+        - field: 'dcr.redirect_uri.scheme'
+          scheme_not_in: ['https']
+          host_not_loopback: true
+    origin:
+      pack: 'sdk'
+      id: 'guard-dcr-redirect-uri'
+      finding: 'PY-03'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: 'd7845c073a2b9ba5ab2817ecf93d3e45ef24cd14'
+        citations: ['src/mcp/shared/auth.py:118']
+  - id: 'MGP-019'
+    kind: 'enforceable'
+    title: 'Caller-supplied parsedBody must not bypass the request-body cap'
+    severity: 'medium'
+    action: 'block'
+    description: 'The 4 MiB request-body cap is explicitly not applied when the caller supplies parsedBody, so a host parser with no limit re-opens the inbound-size boundary the cap was meant to close.'
+    remediation: 'Apply maxRequestBodySize to parsedBody too, or require the host to attest its parser limit before accepting parsedBody.'
+    message: 'parsedBody supplied without a size limit; the 4 MiB cap does not apply'
+    match:
+      all:
+        - field: 'transport.parsed_body_supplied'
+          equals: true
+        - field: 'transport.parsed_body_size_limit_applied'
+          not_equals: true
+    origin:
+      pack: 'sdk'
+      id: 'guard-ts-parsedbody-cap-bypass'
+      finding: 'TS-08'
+    source:
+      - repo: 'modelcontextprotocol/typescript-sdk'
+        commit: '1e608caeb5130b2ad0fa067c84b26a038c1c6e36'
+        citations: ['packages/server/src/server/streamableHttp.ts:165']
+  - id: 'MGP-020'
+    kind: 'enforceable'
+    title: 'TypeScript client SSE stream must have a per-event byte cap'
+    severity: 'low'
+    action: 'block'
+    description: 'The TypeScript client pipes SSE through TextDecoderStream + EventSourceParserStream and JSON.parses each event with no per-event or aggregate byte cap, unlike the Python client''s 1 MiB per-event cap.'
+    remediation: 'Abort the client stream when a single SSE event exceeds a configured maxEventBytes, and add an aggregate cap.'
+    message: 'TypeScript client SSE stream without an event byte cap; abort above a configured maxEventBytes'
+    match:
+      field: 'client.sse_event_cap'
+      present: false
+    origin:
+      pack: 'sdk'
+      id: 'guard-ts-client-sse-no-cap'
+      finding: 'TS-08'
+    source:
+      - repo: 'modelcontextprotocol/typescript-sdk'
+        commit: '1e608caeb5130b2ad0fa067c84b26a038c1c6e36'
+        citations: ['packages/client/src/client/streamableHttp.ts:793']
+  - id: 'MGP-021'
+    kind: 'enforceable'
+    title: 'A present Origin header must be in the allowlist'
+    severity: 'high'
+    action: 'block'
+    description: 'When Origin validation is configured, a present Origin outside the allowlist must be refused; a missing Origin is a separate, documented pass for non-browser clients and is not covered by this rule.'
+    remediation: 'Keep Origin validation enabled and maintain the allowlist explicitly; do not treat a missing Origin as proof of a non-browser client on browser-exposed routes.'
+    message: 'Origin not in allowlist'
+    match:
+      all:
+        - field: 'http.origin'
+          present: true
+        - field: 'http.origin.hostname'
+          not_in_allowlist_field: 'transport.allowed_origin_hostnames'
+    origin:
+      pack: 'sdk'
+      id: 'guard-origin-allowlist'
+      finding: 'TS-04'
+    source:
+      - repo: 'modelcontextprotocol/typescript-sdk'
+        commit: '1e608caeb5130b2ad0fa067c84b26a038c1c6e36'
+        citations: ['packages/server/src/server/middleware/originValidation.ts:14']
+  - id: 'MGP-022'
+    kind: 'enforceable'
+    title: 'Auth routes must not serve without transport security'
+    severity: 'medium'
+    action: 'warn'
+    description: 'Auth routes are wrapped in CORS and body-limit middleware only, with no TransportSecurityMiddleware, even in the wrapped case.'
+    remediation: 'Wrap auth routes in TransportSecurityMiddleware when bound to loopback, and narrow CORS for /token and /register.'
+    message: 'Auth route without transport security'
+    match:
+      all:
+        - field: 'route.path'
+          in: ['/authorize', '/token', '/register', '/revoke', '/.well-known/oauth-authorization-server']
+        - field: 'route.transport_security'
+          not_equals: true
+    origin:
+      pack: 'sdk'
+      id: 'guard-py04-auth-route-rebinding'
+      finding: 'PY-04'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: 'd7845c073a2b9ba5ab2817ecf93d3e45ef24cd14'
+        citations: ['src/mcp/server/auth/routes.py:56']
+  - id: 'MGP-023'
+    kind: 'enforceable'
+    title: 'Auth routes must not expose CORS allow_origins wildcard'
+    severity: 'medium'
+    action: 'block'
+    description: 'CORS allow_origins=''*'' on metadata/token/register/revoke lets a cross-origin page read DCR and token responses, compounding the missing transport-security check on those routes.'
+    remediation: 'Narrow allow_origins for /token and /register to the deployment''s own origins, or remove CORS from token-bearing routes.'
+    message: 'Auth route with CORS allow_origins wildcard'
+    match:
+      all:
+        - field: 'route.path'
+          in: ['/authorize', '/token', '/register', '/revoke', '/.well-known/oauth-authorization-server']
+        - any:
+            - field: 'route.cors_allow_origins'
+              equals: '*'
+            - field: 'route.cors_allow_origins'
+              contains: '*'
+    origin:
+      pack: 'sdk'
+      id: 'guard-py04-cors-auth-routes'
+      finding: 'PY-04'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: 'd7845c073a2b9ba5ab2817ecf93d3e45ef24cd14'
+        citations: ['src/mcp/server/auth/routes.py:58']
+  - id: 'MGP-024'
+    kind: 'advisory'
+    title: 'Task store quota is process-wide with no per-client share: one client can fill all 100 task slots and deny every other client until TTLs expire'
+    severity: 'medium'
+    action: 'audit'
+    boundary_class: 'shared-quota-exhaustion'
+    description: 'The task store is a process-wide Map (MAX_TASKS = 100, line 106) and createTask (lines 182-200) refuses new tasks with an isError result once it is full; a StoredTask carries a random UUID and no owner, so there is no per-client or per-session quota and no way to tell whose tasks fill the store. Each task lives until its TTL (5-10 minutes in the shipped tools), so one client issuing 100 task-creating calls denies every other client until those TTLs expire. The header comment (lines 100-104) frames the cap as memory protection, not fairness, and MAX_ANSWER_BYTES bounds only per-task answer bytes, never per-client task count. Distinct from the cap''s existence (recorded clean in #623): the gap is the missing fairness share on a shared quota.'
+    remediation: 'Add a per-client (per-connection) task quota (e.g. 10) alongside the process cap, record the owner on each StoredTask, and refuse per-client overflow before the global cap is reached; report the per-client count in the refusal.'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-01'
+      finding: 'F-631-01'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/server/tasks.ts:106', 'src/everything/server/tasks.ts:182-200']
+  - id: 'MGP-025'
+    kind: 'advisory'
+    title: 'Minted-resource store evicts other clients'' still-valid resources: makeRoom drops the oldest entries FIFO with no owner check'
+    severity: 'medium'
+    action: 'audit'
+    boundary_class: 'cross-tenant-eviction'
+    description: 'The minted store is a module-level Map shared across every server instance (comment, line 47), bounded by MAX_MINTED_RESOURCES = 100 and MAX_MINTED_BYTES = 64 MiB (lines 34-35). makeRoom (lines 58-70) drops the OLDEST entries in insertion order, with no owner check, until the new resource fits; mintResource calls it unconditionally before storing (lines 100-105). A client minting large or many resources therefore evicts other clients'' still-valid resources before their 10-minute TTL (MINTED_RESOURCE_TTL_MS, line 26). The minted URI is the only capability (unguessable UUID), but eviction needs no URI at all — minting alone evicts. No prior pack covered the minted store''s eviction policy.'
+    remediation: 'Give each client its own mint budget and evict only the caller''s own oldest entries; or refuse the mint when the store is full instead of evicting another client''s live resources.'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-02'
+      finding: 'F-631-02'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/resources/minted.ts:34-35', 'src/everything/resources/minted.ts:48-70', 'src/everything/resources/minted.ts:100-105']
+  - id: 'MGP-026'
+    kind: 'advisory'
+    title: 'simulate-research-query derives its stage from the wall clock with no floor: a backwards clock step makes the status message literally ''undefined...'''
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'clock-regression'
+    description: 'stateAt computes stage = startStage + Math.floor((now - startedAt) / STAGE_DURATION) (lines 219-220, STAGE_DURATION = 1000, line 58) from wall-clock Date.now() with no floor at 0. If the clock moves backwards (NTP step, VM restore, manual adjustment), now - startedAt is negative, stage goes negative, and STAGES[stage] is undefined, so the working statusMessage renders the literal ''undefined'' (lines 261-263); reached(stage) also returns a `since` timestamp before the task started. The task-store describe() guards lastUpdatedAt with Math.max(createdAt, since) (tasks.ts lines 163-164), but the stage index itself is unguarded, and the task TTL uses the same wall clock. No prior pack covered clock-regression behaviour in a task state function.'
+    remediation: 'Clamp the stage to [0, STAGES.length] before indexing, and derive stage progression from a monotonic clock (performance.now()-based elapsed time) rather than Date.now().'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-04'
+      finding: 'F-631-04'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/tools/simulate-research-query.ts:50-58', 'src/everything/tools/simulate-research-query.ts:219-220', 'src/everything/tools/simulate-research-query.ts:261-263']
+  - id: 'MGP-027'
+    kind: 'advisory'
+    title: 'Two task tools complete successfully on elicitation decline/cancel, burying the refusal inside generated prose with no error or status flag'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'elicitation-decline-downgrade'
+    description: 'On decline, cancel, schema-failing or missing answers, both tools proceed with a default and COMPLETE: clarificationFrom (simulate-research-query.ts lines 111-132) returns ''User declined - using default interpretation'' / ''User cancelled - using default interpretation'' / ''No usable answer - using default interpretation'', and receive (lines 266-271) resets the clock and lets the task run to completion; trigger-elicitation-request-async receive (lines 126-140) sets summary = summarize(action) on any non-accept action, so the task completes with the one-line text ''Elicitation declined.'' (summarize, lines 68-80). In both cases the refusal is recorded only inside generated prose — no isError, no distinct task status, no machine-readable flag — so a caller reading task status sees ''completed'' and cannot tell the user refused. Contrast: trigger-multi-step-elicitation.ts stopped() honors decline/cancel by ending with an isError result. No prior pack covered the decline-downgrade path.'
+    remediation: 'Complete declined/cancelled elicitation tasks with an isError result (or a distinct status such as ''declined'') and a machine-readable flag, not a completed summary; never silently substitute a default interpretation for a refused question.'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-05'
+      finding: 'F-631-05'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/tools/simulate-research-query.ts:111-132', 'src/everything/tools/simulate-research-query.ts:266-271', 'src/everything/tools/trigger-elicitation-request-async.ts:68-80', 'src/everything/tools/trigger-elicitation-request-async.ts:126-140']
+  - id: 'MGP-028'
+    kind: 'advisory'
+    title: 'trigger-long-running-operation accepts duration/steps values its own arithmetic cannot honor, then reports ''completed'' having done nothing or progress above total'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'progress-arithmetic-integrity'
+    description: 'The schema is a bare z.number() with a default for duration and steps (lines 8-12): no min, no integer constraint. The handler computes stepDuration = duration / steps (line 56) and loops for (let i = 1; i < steps + 1; i++) (line 60). With steps = 0 the loop body never runs and the tool returns ''Long running operation completed'' having done nothing (duration / 0 is Infinity, never used); negative steps complete instantly the same way; fractional steps = 2.5 runs the loop 3 times and reports progress 3 of total 2.5 (lines 82-83) — progress above total; a negative duration makes stepDuration negative and sleep resolve immediately, so the operation ''completes'' in no time. The progress notifications and the completion text are both derived from unvalidated arithmetic. Distinct from the unbounded duration/steps occupancy finding: this is the arithmetic/reporting angle.'
+    remediation: 'Schema-bound duration >= 0 and steps to an integer >= 1, rejecting anything else with an isError result; assert progress <= total before emitting a progress notification.'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-06'
+      finding: 'F-631-06'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/tools/trigger-long-running-operation.ts:8-12', 'src/everything/tools/trigger-long-running-operation.ts:55-60', 'src/everything/tools/trigger-long-running-operation.ts:82-96']
+  - id: 'MGP-029'
+    kind: 'advisory'
+    title: 'Three numeric parsers in one server family disagree on what a number looks like: Number() accepts ''1e2''/''0x10''/'' 3 '' where a sibling handler requires exact spelling'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'numeric-canonical-form-divergence'
+    description: 'parseResourceId (templates.ts lines 157-163) parses the resource id with Number(idxStr), so ''1e2'', ''0x10'', '' 3 '' and ''01'' all resolve to valid resource ids (any finite positive integer). The sibling collections handler (lines 146-150) deliberately requires the id''s exact spelling — the comment says ''01'' is NOT item 1. Sequentialthinking''s thoughtNumber/totalThoughts use z.coerce.number() (index.ts lines 83-88), which coerces the same non-canonical spellings (''0x10'' to 16, ''1e3'' to 1000, '' 3 '' to 3). One identifier can therefore name different resources depending on which handler serves it, and any canonicalization step (logging, caching, dedup) that assumes one spelling sees two. Distinct from the silent totalThoughts rewrite and the non-finite sums findings: this is parser disagreement on numeral spelling.'
+    remediation: 'Parse ids with a strict decimal regex (/^[0-9]+$/) in every handler and reject non-canonical spellings with -32602 instead of coercing them; share one numeric parser across the server family.'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-07'
+      finding: 'F-631-07'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/resources/templates.ts:157-163', 'src/everything/resources/collections.ts:146-150', 'src/sequentialthinking/index.ts:83-88']
+  - id: 'MGP-030'
+    kind: 'advisory'
+    title: 'Promotion prompt completer narrows names by department roster, but the handler interpolates any name with any department verbatim'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'completer-vs-handler-drift'
+    description: 'The `name` completer (lines 16-36) narrows suggestions by context.arguments[''department''] using fixed per-department rosters (Engineering: Alice/Bob/Charlie; Sales: David/Eve/Frank; Marketing: Grace/Henry/Iris; Support: a fourth roster), but the prompt handler (lines 53-60) never checks that the name belongs to the department — it interpolates ${name} and ${department} verbatim into ''Please promote ${name} to the head of the ${department} team.'' Completion narrowing is UI-only: a caller can pass any name with any department and the server renders it as a trusted promotion instruction. Same file, two functions, no shared validation. No prior pack covered completer/handler drift.'
+    remediation: 'Enforce the roster in the handler (reject a name not on the department''s roster with -32602) or drop the department-scoped narrowing so the completer never implies a constraint the handler does not enforce.'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-08'
+      finding: 'F-631-08'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/prompts/completions.ts:16-36', 'src/everything/prompts/completions.ts:53-60']
+  - id: 'MGP-031'
+    kind: 'advisory'
+    title: 'read_media_file and file resources trust the filename extension for MIME type and never sniff content; the fallback embeds the absolute file:// path'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'mime-by-extension'
+    description: 'read_media_file picks the MIME type solely from a filename-extension map (server.ts lines 455-461): ''.svg'' becomes image/svg+xml returned as an image content block with base64 data, and any other extension becomes application/octet-stream returned as an embedded resource whose uri is pathToFileURL(validPath).href — the absolute file:// path (lines 466-475). Content is never sniffed, so a text file renamed .svg is served as image/svg+xml (SVG is XML and can carry script in some renderers) and a binary renamed .txt is served as text. file-resources.ts (lines 97-110) sniffs bytes only when the extension is unknown — known extensions are trusted blind, and ''.svg'' sits in TEXTUAL_MIME_TYPES (line 74) so its text is served as an image type. No prior pack covered MIME-by-extension.'
+    remediation: 'Sniff content (magic bytes) and use the sniffed type when it disagrees with the extension; never emit the absolute file:// URI in the result — use the requested path or a server-relative URI.'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-09'
+      finding: 'F-631-09'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/filesystem/server.ts:455-461', 'src/filesystem/server.ts:466-475', 'src/filesystem/file-resources.ts:97-110']
+  - id: 'MGP-032'
+    kind: 'advisory'
+    title: 'Every git tool handler opens a Repo and never closes it; only the two prompt handlers use the context manager open_repo itself proves is the pattern'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'handle-lifecycle'
+    description: 'open_repo (lines 981-990) is careful on its own path: it closes the Repo if validation fails (lines 986-989). The two prompt handlers use it as a context manager — `with _GIT_LOCK, reported_as_invalid_params(), open_repo(repo_path) as repo:` (lines 1003, 1026). But all thirteen tool handlers (status, diff x3, commit, add, reset, log, create_branch, checkout, merge, show, branch, remote — lines 1037-1252) call open_repo(repo_path) bare and never close the returned Repo. Each call leaks a Repo object (open file handles, object caches) for the process lifetime, so a long-lived server accumulates one per tool call. The prompts prove the intended pattern; the tools do not follow it. No prior pack covered Repo handle lifecycle.'
+    remediation: 'Open the repo with `with open_repo(...) as repo:` in every tool handler (or close in a finally); add a test/lint asserting no bare open_repo call remains outside a context manager.'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-10'
+      finding: 'F-631-10'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/git/src/mcp_server_git/server.py:981-990', 'src/git/src/mcp_server_git/server.py:1003-1026', 'src/git/src/mcp_server_git/server.py:1037-1252']
+  - id: 'MGP-033'
+    kind: 'advisory'
+    title: 'PORT is taken from the environment as an unvalidated string and passed to app.listen, where a non-numeric value silently binds a Unix socket instead of a TCP port'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'config-env-trust'
+    description: 'Both HTTP transports read `const PORT = process.env.PORT || 3001` (streamableHttp.ts line 393, sse.ts line 146) and hand it to listenOrExit, which passes it unchanged to Express app.listen(port) with the type `port: string | number` (listen.ts lines 18-22). Node treats a non-numeric string argument to listen() as a Unix socket path, not a TCP port: PORT=foo silently binds a socket file named ''foo'' (relative to the working directory) instead of a TCP port, and the startup line still prints ''listening on port foo''. An operator typo (or an environment that exports PORT as a path) silently changes the bind target, and the EADDRINUSE message (''Port ${port} is already in use'') misdescribes the failure. No prior pack covered PORT handling.'
+    remediation: 'Validate PORT as a decimal TCP port (1-65535) at startup and fail loudly otherwise; parse it to a number once and type the parameter as number thereafter.'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-11'
+      finding: 'F-631-11'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/transports/streamableHttp.ts:393-397', 'src/everything/transports/sse.ts:146-147', 'src/everything/transports/listen.ts:18-22']
+  - id: 'MGP-034'
+    kind: 'advisory'
+    title: 'Cache hints mark prompts/list, resources/list, resources/templates/list and server/discover public although three of the four lists differ per client'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'cache-trust'
+    description: 'An earlier finding covered tools/list only. The same CACHE_HINTS table (server/index.ts lines 96-101, wired in at line 156) marks prompts/list, resources/list and resources/templates/list public for 60 s, plus server/discover public for 5 minutes. prompts/list is per-client (registerConditionalTools registers prompts only for clients that declared the capability, the same mechanism as tools/list). resources/list includes minted resources (per-client, 10-minute TTL) and session resources; resources/templates/list includes the minted template. server/discover changes only on upgrade, so its 5-minute public hint is the least wrong — but it is still served from the same table with no vary key. A shared cache can serve one client''s prompt/resource list to another. New call sites in the same class of finding.'
+    remediation: 'Mark prompts/list, resources/list and resources/templates/list cacheScope private (or vary the cache key on the client''s declared capabilities and era); keep a public hint only for lists proven identical for every client.'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-12'
+      finding: 'F-631-12'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/server/index.ts:96-101', 'src/everything/server/index.ts:156']
+  - id: 'MGP-035'
+    kind: 'advisory'
+    title: 'Memory file lock judges staleness by mtime, so a holder stalled past 30 s can have its lock broken while still saving, and two processes then save concurrently'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'lock-staleness'
+    description: 'Staleness is judged by lock-file mtime (isLockStale, lines 225-235: owner dead OR mtime older than staleMs), refreshed by a heartbeat every staleMs / 2 (15 s, lines 352-358). A holder stalled longer than staleMs — event-loop block, slow disk, large-graph save — has its lock broken as stale by breakStaleLock while it is still inside its mutation; the second holder then runs saveGraph concurrently and the last atomic rename wins, silently discarding the first holder''s graph. The release path checks current === token before unlinking (lines 366-371), which limits unlink damage, but nothing stops two holders from both holding the lock and both saving. The 30 s default (line 289) is a guess about how long a mutation may take, and saveGraph on a large graph can exceed it. No prior pack covered lock-staleness double-holding.'
+    remediation: 'Break a lock only when its owner is provably dead (isLockOwnerDead already exists — use liveness, not mtime, as the break condition), or make the heartbeat carry a monotonic lease sequence a breaker must verify before breaking.'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-14'
+      finding: 'F-631-14'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/memory/index.ts:225-235', 'src/memory/index.ts:286-289', 'src/memory/index.ts:352-372']
+  - id: 'MGP-036'
+    kind: 'advisory'
+    title: 'Memory legacy migration is neither atomic nor complete: the legacy graph is silently orphaned, and a memory.jsonl created after the check is clobbered'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'migration-orphan'
+    description: 'ensureMemoryFilePath (lines 49-62) handles migration carefully elsewhere: a missing legacy file means nothing to migrate, and a failed rename stops startup so the server never serves an empty graph while the user''s graph sits unread (citing #5203). But the both-exist branch (lines 76-79) returns the .jsonl path with the comment ''no migration needed'' — the legacy file''s contents are never read, merged, or warned about. An operator who restores an old memory.json next to a live memory.jsonl loses that graph with no message. No prior pack covered the both-exist branch. ensureMemoryFilePath checks memory.json exists and memory.jsonl does not (two separate pathExists checks), then fs.rename()s the legacy file onto the new path. A memory.jsonl created between the check and the rename — e.g. by a second server process starting concurrently — is silently overwritten on POSIX (rename replaces the destination). The new graph''s content is destroyed with no error and no backup.'
+    remediation: 'When both files exist and the legacy file is non-empty, refuse to start (or log a loud warning naming both paths) until the operator merges or removes it; never silently serve one graph while another sits unread beside it. Make the migration atomic: rename with link()+unlink() (fail if the target exists), or re-check existence immediately before the rename and refuse to overwrite; never silently replace a memory.jsonl that appeared after the check.'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-15'
+      finding: 'F-631-15'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/memory/index.ts:49-75', 'src/memory/index.ts:76-93']
+    merged_from: ['muse17:P-657-06']
+  - id: 'MGP-037'
+    kind: 'advisory'
+    title: 'Session resource URIs interpolate the caller-controlled name raw while minted URIs percent-encode it: same input, different URI safety per era'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'uri-encoding-divergence'
+    description: 'The same logical operation — naming a resource by a caller-controlled name — is encoded differently per era. The legacy-era session URI interpolates the name raw (session.ts lines 25-26: `demo://resource/session/${name}`, zod max 255 but ''/'', ''#'', ''%'', ''?'' all pass), so a name containing ''/'' creates extra path segments, ''#'' truncates the URI at a fragment, and ''%'' can forge percent-encoded sequences. The modern-era minted path percent-encodes the name (minted.ts line 91: encodeURIComponent(name)). Same tool surface, same input, different URI safety per era; a client that caches or matches URIs by the modern rule misparses legacy URIs and vice versa. No prior pack covered URI-encoding divergence between the two resource-naming paths.'
+    remediation: 'encodeURIComponent the name in getSessionResourceURI (and validate the decoded name on read); add a test asserting both eras produce the same URI for names containing /, #, %, ?.'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-16'
+      finding: 'F-631-16'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/resources/session.ts:25-26', 'src/everything/resources/minted.ts:91']
+  - id: 'MGP-038'
+    kind: 'advisory'
+    title: 'Memory delete tools report success: true in structuredContent even when the prose in the same result says only some of the requested items were deleted'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'success-flag-fidelity'
+    description: 'All three delete tools set structuredContent.success = true unconditionally (lines 1137, 1189, 1226), even when the human-readable message in the same result reports a partial failure: ''Deleted 2 of 5 entities. Not found: <names>'' (line 1134), ''Deleted 3 of 7 observations'' (line 1183), ''Deleted 1 of 4 relations. The rest matched nothing.'' (line 1223). A caller reading the machine-readable flag — the field structuredContent exists for — concludes the delete fully succeeded; only a caller that parses the prose learns otherwise. The outputSchema declares success as a plain boolean with no documented meaning, so nothing tells the caller it means ''the call ran'' rather than ''everything requested was deleted''. No prior pack covered success-flag fidelity.'
+    remediation: 'Set success to (deletedCount === requested) and report the missing names in a machine-readable field (e.g. notFound: string[]); keep the prose message as the human rendering of the same numbers.'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-17'
+      finding: 'F-631-17'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/memory/index.ts:1104-1137', 'src/memory/index.ts:1142-1189', 'src/memory/index.ts:1194-1226']
+  - id: 'MGP-039'
+    kind: 'advisory'
+    title: 'Memory entity identity is exact string equality with no normalization: visually identical NFC/NFD and case variants are distinct entities that never merge'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'identity-normalization'
+    description: 'EntitySchema''s name is a bare z.string() with no normalization and no length bound (lines 874-875). createEntities dedups by exact string equality (lines 603-618: existingEntity.name === e.name, earlier.name === e.name), and createRelations/openNodes match the same way. So ''e'' in NFC vs ''e'' in NFD are different entities that render identically, and ''Alice'' vs ''alice'' are different entities — yet searchNodes lowercases both sides (lines 775-778), so a search finds both while open_nodes (exact names) treats them as distinct. A model that creates ''Alice'' then asks for ''alice'' gets a not-found, and a graph accumulates visually identical duplicate entities whose observations never merge. The filesystem server in the same repo normalizes names (NFC/case handling in validatePath); the memory server does none. Distinct from the same-name-silently-skipped finding: this is different-names-that-look-same. No prior pack covered identity normalization.'
+    remediation: 'Normalize names at write time (NFC + a documented case rule) and apply the same normalization to every lookup; reject or merge names that normalize to an existing entity.'
+    origin:
+      pack: 'muse15'
+      id: 'P-631-18'
+      finding: 'F-631-18'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/memory/index.ts:874-875', 'src/memory/index.ts:603-618', 'src/memory/index.ts:775-778']
+  - id: 'MGP-040'
+    kind: 'advisory'
+    title: 'Fetch private-IP guard is proxy-blind: under any proxy the local resolver''s verdict never sees the address actually connected to'
+    severity: 'medium'
+    action: 'audit'
+    boundary_class: 'proxy-blind-destination-guard'
+    description: '_refuse_private_destination resolves the request host with the server''s local resolver and, on socket.gaierror, returns without refusing (comment: ''a proxy resolves the name on its side''). make_client builds the httpx client with the configured proxy (--proxy-url or the normalized proxy env vars), so under any proxy the proxy, not the local resolver, decides which address is connected to. An internal-only name unresolvable locally passes the hook and is resolved privately by the proxy; a split-horizon name that resolves public locally but private at the proxy passes too. The --allow-private-ips-off default is therefore unenforced under a proxy. Both the page fetch and the robots.txt fetch clients attach the same hook.'
+    remediation: 'When a proxy is configured, refuse the request unless the destination is proven public at the proxy: resolve through the proxy, pin the resolved address for the connection, or refuse names that do not resolve locally (fail closed on gaierror when a proxy is in use). Never let a local-resolution failure stand as an allow under a proxy.'
+    origin:
+      pack: 'muse17'
+      id: 'P-657-01'
+      finding: 'F-657-01'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/fetch/src/mcp_server_fetch/server.py:65-76', 'src/fetch/src/mcp_server_fetch/server.py:155-180', 'src/fetch/src/mcp_server_fetch/server.py:375-398', 'src/fetch/src/mcp_server_fetch/allowlist.py:83-94']
+  - id: 'MGP-041'
+    kind: 'advisory'
+    title: 'read_multiple_files joins per-file results on a separator file content can contain, so content is attributable to the wrong file'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'result-framing-ambiguity'
+    description: 'Per-file results are formatted `${filePath}:\n${content}\n` and joined with `\n---\n` into one text block (mirrored in structuredContent). A file whose content contains the separator, or a line shaped like `other/path:\n`, is indistinguishable from a real file boundary; per-file errors are embedded inline as `${filePath}: Error - ${errorMessage}`. A model (or downstream parser) can attribute content to the wrong file.'
+    remediation: 'Return per-file results as structured items (path, content, error) with explicit boundaries — e.g. a JSON array in structuredContent and a length-prefixed or unambiguously delimited text form — never a flat join on a separator that file content can contain.'
+    origin:
+      pack: 'muse17'
+      id: 'P-657-03'
+      finding: 'F-657-03'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/filesystem/server.ts:488-498', 'src/filesystem/server.ts:506-525']
+  - id: 'MGP-042'
+    kind: 'advisory'
+    title: 'A failed roots refresh leaves the previous allowed directories in force indefinitely, with no retry or expiry'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'stale-authorization-on-refresh-failure'
+    description: 'Both the initial roots load and every notifications/roots/list_changed refresh call listRoots() in a try/catch that only logs to stderr; on failure the barrier settles and the previous allowedDirectories stay in force with no retry, no expiry, and no fail-closed fallback. A client that announced a revocation (list_changed) but then fails to answer keeps the old access indefinitely. The generation counter only discards stale successful answers; it does not bound a failed refresh.'
+    remediation: 'On a failed roots refresh, retry with backoff and expire the previous roots after a bounded grace period; if the refresh keeps failing, fail closed (deny new calls) rather than serving the stale set indefinitely.'
+    origin:
+      pack: 'muse17'
+      id: 'P-657-04'
+      finding: 'F-657-04'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/filesystem/server.ts:1085-1118', 'src/filesystem/server.ts:1154-1175', 'src/filesystem/server.ts:1190-1210']
+  - id: 'MGP-043'
+    kind: 'advisory'
+    title: 'No-op memory mutations still emit resource-updated notifications, inviting a whole-graph re-read for nothing'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'spurious-change-notification'
+    description: 'notifyGraphUpdated is called unconditionally after every mutation handler, including create_entities calls where every entity was skipped (already exists) and deletes that deleted nothing — in create_entities the notify (line 1003) runs before the skipped computation (line 1006). Each spurious resources/updated notification invites subscribed clients to re-read the whole graph, amplifying a no-op into a full re-read; it also trains consumers to treat notifications as unreliable.'
+    remediation: 'Emit the resource-updated notification only when the mutation changed the graph (created/updated/deleted count > 0); a fully-skipped or no-op call returns its result with no notification.'
+    origin:
+      pack: 'muse17'
+      id: 'P-657-07'
+      finding: 'F-657-07'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/memory/index.ts:967-980', 'src/memory/index.ts:985-1048']
+  - id: 'MGP-044'
+    kind: 'advisory'
+    title: 'git_checkout silently carries uncommitted changes onto the new branch, with no warning in the reply'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'silent-state-carry'
+    description: 'git_checkout runs rev_parse + repo.git.checkout() with no dirty-tree check and no warning; uncommitted changes are silently carried onto the new branch. The tool does report a detached HEAD (lines 379-380) but says nothing about carried changes. Contrast git_merge, which refuses a dirty tree (line 447).'
+    remediation: 'Before checkout, check repo.is_dirty() and either refuse, or proceed only with an explicit warning in the reply naming the carried changes (files changed, staged/unstaged).'
+    origin:
+      pack: 'muse17'
+      id: 'P-657-08'
+      finding: 'F-657-08'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/git/src/mcp_server_git/server.py:365-382', 'src/git/src/mcp_server_git/server.py:447']
+  - id: 'MGP-045'
+    kind: 'advisory'
+    title: 'Sequential-thinking logs thought text to stderr by default, up to 1000 rows per thought'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'log-trust'
+    description: 'processThought logs the formatted thought to stderr on every call unless DISABLE_THOUGHT_LOGGING is exactly ''true'' (case-insensitive, no trim — ''1'', ''yes'', '' true '' do not disable). formatThought draws the full thought text, up to MAX_BOX_ROWS (1000) rows. Thought text — which in a consulting workflow can carry sensitive reasoning, credentials, or client data — lands in process stderr logs by default, where log aggregators, supervisors, and shared terminals can retain it.'
+    remediation: 'Default thought logging off; log only a thought identifier and counts unless an explicit opt-in is set; never write thought text to stderr by default.'
+    origin:
+      pack: 'muse17'
+      id: 'P-657-09'
+      finding: 'F-657-09'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/sequentialthinking/lib.ts:32', 'src/sequentialthinking/lib.ts:98-100', 'src/sequentialthinking/lib.ts:104-174', 'src/sequentialthinking/lib.ts:216-218']
+  - id: 'MGP-046'
+    kind: 'advisory'
+    title: 'get-env masking misses concatenated credential words: APIKEY, PRIVATEKEY, ACCESSTOKEN are returned unmasked'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'secret-masking-name-shape'
+    description: 'isCredentialName splits the name on ''_'' and requires a whole segment to equal a credential word. Concatenated names — APIKEY, PRIVATEKEY, ACCESSTOKEN, GITHUBTOKEN, MYSECRET — have no such segment and are returned unmasked. The docstring acknowledges the heuristic ''cannot see a secret stored under an innocuous name'', but the concatenated form is a credential name, not an innocuous one.'
+    remediation: 'Mask when the uppercased name contains a credential word as a substring (KEY, TOKEN, SECRET, PASSWORD, PASSWD, CREDENTIAL, AUTH, COOKIE) outside a documented safe list (KEYBOARD, MONKEY), or when the de-underscored name ends in one; keep GET_ENV_INCLUDE_SECRETS as the only unmasking path.'
+    origin:
+      pack: 'muse17'
+      id: 'P-657-11'
+      finding: 'F-657-11'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/tools/get-env.ts:28-37', 'src/everything/tools/get-env.ts:67-71', 'src/everything/tools/get-env.ts:90-100']
+  - id: 'MGP-047'
+    kind: 'advisory'
+    title: 'get-resource-reference resourceType validation is dead code: the type guarantee rests on the SDK schema alone'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'dead-validation'
+    description: 'The handler''s resourceType check (lines 60-65) is marked `v8 ignore` as unreachable, on the grounds that the input schema''s enum rejects any other resourceType before the handler runs. The handler''s own validation is dead code; the type guarantee rests on a single layer (the SDK schema). If the schema is ever widened, relaxed, or bypassed, nothing in the handler catches an unsupported type — the ternary at lines 80-83 silently treats any non-TEXT type as BLOB.'
+    remediation: 'Keep the handler check live (remove the unreachable marker and test it directly), and fail closed on an unknown resourceType rather than defaulting to blob.'
+    origin:
+      pack: 'muse17'
+      id: 'P-657-12'
+      finding: 'F-657-12'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/tools/get-resource-reference.ts:56-77']
+  - id: 'MGP-048'
+    kind: 'advisory'
+    title: 'trigger-log-messages asserts a filtering outcome it cannot observe: ''the ones below this request''s log level were dropped'''
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'unobservable-outcome-assertion'
+    description: 'After sending one message at each of 8 levels via ctx.mcpReq.log, the tool returns text asserting ''The ones below this request''s log level were dropped.'' The handler cannot observe whether the SDK actually dropped them — the SDK filters silently and returns no receipt — so the claim is unfalsifiable from inside the handler. A client that ignores levels (or a level the request never set) would deliver messages the model was told were dropped.'
+    remediation: 'Report only what the handler observed (''sent one message at each of 8 levels; delivery below the request''s log level is the client''s/SDK''s decision'') and never assert a filtering outcome without a receipt.'
+    origin:
+      pack: 'muse17'
+      id: 'P-657-13'
+      finding: 'F-657-13'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/tools/trigger-log-messages.ts:57-74']
+  - id: 'MGP-049'
+    kind: 'advisory'
+    title: 'Tools advertise idempotentHint: true that their handlers contradict (copy_file returns success unconditionally, gzip-file-as-resource mints a fresh URI)'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'tool-description-trust'
+    description: 'The copy_file tool registration promises ''If the destination exists, the operation will fail: it never overwrites'' and sets idempotentHint: true, while the handler calls copyFile and then returns a ''Successfully copied'' message unconditionally. Whether the operation actually failed is delegated entirely to copyFile; the tool layer never distinguishes success from failure. The advertised idempotency contract (a repeated call is a stable no-op success) is the opposite of the description (a repeated call fails). A client that trusts idempotentHint may retry the call expecting a stable success, while the description tells it the retry fails. The tool is annotated idempotentHint: true (184-188), and its resourceLink branch (260-266) calls mintBlobResource(name, mimeType, blob) on the modern (2026-07-28) era path. mintBlobResource''s own docstring states it stores ''a blob resource under a freshly minted URI, and return[s] a link to it'' (76-84). A repeat call with identical arguments therefore yields a different URI, a second stored resource (ten-minute TTL per the tool description, counted against the minted budget), and a different result - the opposite of the advertised idempotent contract, under which a repeat is a stable no-op success.'
+    remediation: 'A tool whose handler returns success unconditionally must not advertise idempotentHint: true alongside a description that says a repeated call fails; align the annotation with the handler: either surface the copy outcome (including the destination-exists failure) and set idempotentHint: false, or make the copy idempotent and keep the hint. Set idempotentHint: false for this tool, or make the modern-era resourceLink deterministic per (name, content) so a repeat call returns the same URI.'
+    origin:
+      pack: 'muse20'
+      id: 'P-689-01'
+      finding: 'F-689-01'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/filesystem/server.ts:928-942', 'src/filesystem/server.ts:943-958', 'src/everything/tools/gzip-file-as-resource.ts:184-188', 'src/everything/tools/gzip-file-as-resource.ts:260-266', 'src/everything/resources/minted.ts:76-84']
+    merged_from: ['muse21:P-697-01']
+  - id: 'MGP-050'
+    kind: 'advisory'
+    title: 'Memory create-entity / create-relation schemas accept empty strings and empty observation arrays'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'input-validation'
+    description: 'EntitySchema and RelationSchema use plain z.string() / z.array(z.string()) with no .min(1) on entityType, observations, from, to, or relationType. An empty entityType, an empty observations array, or a relation with empty endpoints passes validation and is written into the knowledge graph, which then contains entities and relations that carry no content and which downstream search/open treat as real entries.'
+    remediation: 'Require non-empty strings (.min(1)) for entityType, from, to, and relationType, and a non-empty observations array with non-empty entries; reject empty values at the schema layer before any graph write.'
+    origin:
+      pack: 'muse20'
+      id: 'P-689-02'
+      finding: 'F-689-02'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/memory/index.ts:876-889']
+  - id: 'MGP-051'
+    kind: 'advisory'
+    title: 'The Streamable HTTP transport logs the session id and the Last-Event-ID replay handle in cleartext, on the GET and the DELETE handler'
+    severity: 'medium'
+    action: 'audit'
+    boundary_class: 'error-secret-leakage'
+    description: 'On a GET (SSE stream establishment / reconnect), the handler console.logs the full Last-Event-ID header value - the resumability replay handle - and, when no Last-Event-ID is present, the session id itself. Both are bearer-adjacent values: the session id authenticates the stream (an earlier finding established the session id as a bearer), and the Last-Event-ID is the token that resumes a stream''s event replay. Logging them puts them in stdout and log aggregators, where they are visible to anyone with log access and can be replayed to hijack or resume the session''s stream. On session termination the DELETE handler reads the mcp-session-id header (317-318) and console.logs the full value: `Received session termination request for session ${sessionId}` (335-337). The session id is a bearer (established by an earlier finding): logging it puts it in stdout and log aggregators, where anyone with log access can replay it to hijack the session before it is torn down.'
+    remediation: 'Never log a session id or a Last-Event-ID value; log at most a truncated hash, or the fact of a reconnect, with the bearer values redacted. Log at most a truncated hash of the session id, or only the fact of a termination request, with the bearer value redacted.'
+    origin:
+      pack: 'muse20'
+      id: 'P-689-03'
+      finding: 'F-689-03'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/transports/streamableHttp.ts:304-309', 'src/everything/transports/streamableHttp.ts:317-318', 'src/everything/transports/streamableHttp.ts:335-337']
+    merged_from: ['muse21:P-697-05']
+  - id: 'MGP-052'
+    kind: 'advisory'
+    title: 'include_context is forwarded to the client without checking the advertised sampling.context capability, in the low-level session and in the FastMCP resolver'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'capability-gating'
+    description: 'The docstring states include_context should only be set to ''thisServer'' or ''allServers'' if the client has the sampling.context capability. The implementation forwards include_context verbatim into CreateMessageRequestParams and calls only validate_sampling_tools (line 286); there is no validate_sampling_context anywhere in the SDK, and the check_capability helper in connection.py:471 - which does check sampling.context - is never called from create_message. A server that passes include_context=''allServers'' therefore asks the client to share context from other servers even when the client never advertised that capability; the client may silently ignore it, or a permissive client may disclose context the user never agreed to share. The Sample resolver class accepts include_context (deprecated other than ''none'' per its docstring) and _require_capability''s Sample branch checks sampling and, when tools are wanted, sampling.tools - but never sampling.context. _render_request then forwards marker.params verbatim into the sampling request. This is the same mechanism as the low-level create_message finding but at a different layer: the FastMCP resolver used by every server method that samples, rather than the low-level ServerSession.create_message. A FastMCP server that sets include_context=''allServers'' asks for cross-server context without ever verifying the client advertised sampling.context. The lineage files same-mechanism-different-call-site findings separately (cf. the two earlier sampling maxTokens findings).'
+    remediation: 'Before forwarding include_context other than ''none'', verify the client advertised sampling.context (via check_capability or equivalent); reject the call or downgrade include_context to ''none'' when it did not. In _require_capability''s Sample branch, when include_context is set to anything other than ''none'', require the client to have advertised sampling.context; otherwise reject the marker or downgrade include_context to ''none'' before rendering.'
+    origin:
+      pack: 'muse20'
+      id: 'P-689-04'
+      finding: 'F-689-04'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: '77001c96f9507be0f4d009b83210a384a5e08bda'
+        citations: ['src/mcp/server/session.py:263-265', 'src/mcp/server/session.py:288-301', 'src/mcp/server/mcpserver/resolve.py:121-163', 'src/mcp/server/mcpserver/resolve.py:673-709']
+    merged_from: ['muse20:P-689-09']
+  - id: 'MGP-053'
+    kind: 'advisory'
+    title: 'stdio stdin is decoded with errors=''replace'', silently substituting U+FFFD before JSON parsing'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'transport-robustness'
+    description: 'The stdin text wrapper is built with encoding=''utf-8'', errors=''replace'', while stdout (line 179) uses the strict default. Any malformed byte sequence on stdin is replaced with U+FFFD before the JSON parser sees it, so a corrupted or adversarially crafted frame is parsed as a different, valid-looking message instead of failing loudly. The corruption is invisible to the handler: the message that arrives is not the message that was sent, and a request id, method name, or parameter string can be silently altered. The stdio transport is the default local transport, so this is the path most local servers run on.'
+    remediation: 'Decode stdin strictly (errors=''strict'', matching stdout) so a malformed frame raises instead of being silently rewritten; treat a decode failure as a transport error, not a message.'
+    origin:
+      pack: 'muse20'
+      id: 'P-689-05'
+      finding: 'F-689-05'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: '77001c96f9507be0f4d009b83210a384a5e08bda'
+        citations: ['src/mcp/server/stdio.py:176']
+  - id: 'MGP-054'
+    kind: 'advisory'
+    title: 'Streamable HTTP Content-Type validation accepts any media type that merely starts with ''application/json'''
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'transport-auth'
+    description: '_validate_content_type checks content_type.startswith(''application/json'') with no boundary after the prefix, so ''application/json-patch'', ''application/jsonx'', and any other ''application/json*'' string pass. The check is meant to ensure the body is JSON before parsing; a bare prefix lets a non-JSON media type (for example application/json-patch+json, a different format with different parsing rules) reach the JSON parser, or lets a mislabelled body bypass a downstream content-type gate that expects the strict type. An earlier finding cited lines 26, 46-48, 109-111 in the same file for the DNS-rebinding default; this range is disjoint.'
+    remediation: 'Accept only ''application/json'' exactly, or ''application/json'' followed by a valid parameter list (semicolon plus parameters); reject any other token after the prefix, including ''-patch'' and ''-patch+json'' suffixes.'
+    origin:
+      pack: 'muse20'
+      id: 'P-689-06'
+      finding: 'F-689-06'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: '77001c96f9507be0f4d009b83210a384a5e08bda'
+        citations: ['src/mcp/server/transport_security.py:94-96']
+  - id: 'MGP-055'
+    kind: 'advisory'
+    title: 'trigger-long-running-operation advertises readOnlyHint and idempotentHint while blocking for caller-controlled duration'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'tool-description-trust'
+    description: 'The tool is annotated readOnlyHint: true and idempotentHint: true, its description says it ''demonstrates a long running operation'', and its own docstring says it ''starts a long-running operation defined by a specific duration and number of steps'' - yet the handler destructures caller-controlled duration and steps, computes stepDuration = duration / steps, and blocks in sleep for that duration (handler lines 55-63). A read-only, idempotent tool is one a client may call freely, retry, and parallelise; this tool consumes a caller-chosen amount of server time per call, so each call is a blocking resource commitment, not a pure read. The servers tree''s own AGENTS.md states the house rule: annotations must match what a tool actually does.'
+    remediation: 'A tool whose handler blocks for caller-controlled duration must not advertise readOnlyHint: true and idempotentHint: true; either bound the blocking work and label the tool accordingly (readOnlyHint: false, idempotentHint: false) or remove the blocking behaviour from the tool.'
+    origin:
+      pack: 'muse20'
+      id: 'P-689-07'
+      finding: 'F-689-07'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/tools/trigger-long-running-operation.ts:15-19', 'src/everything/tools/trigger-long-running-operation.ts:22-27', 'src/everything/tools/trigger-long-running-operation.ts:33-34', 'AGENTS.md:695-697']
+  - id: 'MGP-056'
+    kind: 'advisory'
+    title: 'contains_path_traversal misses Win32 trailing-dot/space normalisation, so ''.. '' and ''...'' escapes pass as safe'
+    severity: 'medium'
+    action: 'audit'
+    boundary_class: 'input-validation'
+    description: 'The docstring states the helper ''does not model platform-specific filesystem normalisation (e.g. Win32 stripping of trailing dots and spaces from the final path component)''. The component loop only recognises the exact string ''..'', so Win32-normalised parent references are invisible to it: ''.. '' (dot-dot-space) strips to ''..'', and a three-dot component collapses to ''..'', yet neither is counted. The result is false negatives on paths whose Win32-normalised form escapes the starting directory: ''.. /x'', ''.. /../x'', ''a/.. /../../x'' and a three-dot component all return False, while their normalised forms all move above the starting point. Verified by executing the function standalone: contains_path_traversal(''.. /x'') -> False, (''.. /../x'') -> False, (''a/.. /../../x'') -> False, and a three-dot component -> False, while ''../etc'', ''a/../../b'' and ''..'' -> True. The simpler cases ''a/.. /b'', a three-dot component in the middle and ''a/b/.. '' also return False - they do not themselves escape, but they show the component recognition failing: the helper never sees the parent reference at all. The helper returns a definitive False, so any caller that treats it as a safety verdict for a Win32-bound path (a Windows server, a Windows-hosted tool, a path later opened on Windows) accepts a traversal as safe.'
+    remediation: 'Before the component check, strip trailing dots and spaces from each path component (Win32 normalisation, treating a dot-only component of two or more dots as ''..'') and then run the traversal check on the normalised form; or document the helper as POSIX-only and refuse Win32-bound paths.'
+    origin:
+      pack: 'muse20'
+      id: 'P-689-08'
+      finding: 'F-689-08'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: '77001c96f9507be0f4d009b83210a384a5e08bda'
+        citations: ['src/mcp/shared/path_security.py:36-45', 'src/mcp/shared/path_security.py:68-76']
+  - id: 'MGP-057'
+    kind: 'advisory'
+    title: 'Skills resource URIs are validated on the raw still-encoded path with no scheme or name check, so percent-encoded traversal passes containment'
+    severity: 'medium'
+    action: 'audit'
+    boundary_class: 'input-validation'
+    description: '_validate_resource_uri_in_skill and validate_directory_result compare the resource URI''s path segments in their raw, still-percent-encoded form. The literal ''../'' is rejected, but ''%2e%2e'', ''%2E%2E'', ''..%2f'' and ''%2e'' segments pass: per RFC 3986 section 6.2.2.2 the encoded forms normalise to the traversal, so a resource URI that reads as a safe child in encoded form resolves to a parent directory once decoded. Verified by execution against the pinned module: _validate_resource_uri_in_skill(''skill://demo/SKILL.md'', ''skill://demo/%2e%2e/secret.txt'') was ACCEPTED (as were %2E%2E, ..%2f and %2e variants), while the literal ''../secret.txt'' was rejected; validate_directory_result(''skill://demo'', <uri>) ACCEPTED ''skill://demo/%2e%2e'' as a direct child. skill_name_from_uri (231-243) splits the URI, requires a non-empty scheme, no query/fragment, and a path ending in /SKILL.md - but never checks the scheme is ''skill'', and never validates the derived name against _NAME_RE (^[a-z0-9]+(?:-[a-z0-9]+)*$, skills.py:51, used only for frontmatter in Skill._check_conformance). parse_directory_uri (263-275) likewise returns (scheme, netloc, path) for any scheme. _require_skill_md_uri / _require_directory_uri (server/skills.py:145-156) only call those helpers. Verified by execution against the pinned functions (loaded standalone; the helpers use only urllib.parse.urlsplit): skill_name_from_uri(''file://evil/demo/SKILL.md'') -> ''demo'', (''https://x/demo/SKILL.md'') -> ''demo'', (''skill://a/%2e%2e/SKILL.md'') -> ''%2e%2e'', (''skill://a/b/../../SKILL.md'') -> ''..''; parse_directory_uri(''file:///etc/passwd'') -> (''file'', '''', ''/etc/passwd''). skills/get and resources/directory/read therefore accept non-skill:// URIs and traversal-looking names at the framework gate, leaving scheme/name enforcement to each handler.'
+    remediation: 'Percent-decode (unquote) the URI path before any containment or traversal comparison, and re-check the decoded form; reject any resource URI whose decoded path escapes the skill directory. Require scheme ''skill'' (or the extension''s registered scheme) and require the derived name to match _NAME_RE before the handler runs.'
+    origin:
+      pack: 'muse20'
+      id: 'P-689-10'
+      finding: 'F-689-10'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: '77001c96f9507be0f4d009b83210a384a5e08bda'
+        citations: ['src/mcp/shared/skills.py:246-261', 'src/mcp/shared/skills.py:278-303', 'src/mcp/shared/skills.py:231-243', 'src/mcp/shared/skills.py:263-275', 'src/mcp/server/skills.py:145-156']
+    merged_from: ['muse21:P-697-09']
+  - id: 'MGP-058'
+    kind: 'advisory'
+    title: 'Streamable HTTP compares the session id with != instead of a constant-time comparison, at two sites'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'transport-auth'
+    description: 'Both the POST handler''s initialize branch and _validate_session compare the request''s session id to the stored id with plain !=. The session id is a bearer (an earlier finding): anyone who guesses it can impersonate the session. A non-constant-time string comparison leaks, via timing, how many leading characters of a guess are correct. Both sites are marked ''# pragma: no cover'' - the comparison paths are untested. The codebase already knows the correct pattern: request_state.py:298 uses hmac.compare_digest for principal claims. sse.py:261 and streamable_http_manager.py:272 compare AuthorizationContext objects, not bearer strings, so they are not the same issue.'
+    remediation: 'Compare session ids with hmac.compare_digest (or an equivalent constant-time comparison) at both sites; keep the comparison in the covered test path.'
+    origin:
+      pack: 'muse20'
+      id: 'P-689-11'
+      finding: 'F-689-11'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: '77001c96f9507be0f4d009b83210a384a5e08bda'
+        citations: ['src/mcp/server/streamable_http.py:605-612', 'src/mcp/server/streamable_http.py:915-922']
+  - id: 'MGP-059'
+    kind: 'advisory'
+    title: 'SDK elicit_url performs no URL validation at any layer: scheme, host, and parseability are unchecked'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'input-validation'
+    description: 'The URL travels four layers and none validates it. Context.elicit_url (229-263) passes the URL through; elicitation.elicit_url (146-190) builds the request; ServerSession.elicit_url (382-418) sends it; and ElicitRequestURLParams.url is a plain str (line 143) with no parse or scheme check. A server that passes a model-derived or fetched URL - the exact case elicitation exists for - gets no guardrail: a javascript:, file:, or data: URL, or a string that is not a URL at all, is sent to the client as an elicitation URL. elicitation_id is likewise unvalidated. Distinct from the everything demo tool''s z.string().url() finding, which at least parses (though it allows any scheme); the SDK layers do no parsing at all.'
+    remediation: 'Validate the URL at the SDK layer before sending: require a parseable absolute URL with an https (or http-loopback) scheme, and reject anything else; validate elicitation_id as a non-empty opaque token.'
+    origin:
+      pack: 'muse20'
+      id: 'P-689-13'
+      finding: 'F-689-13'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: '77001c96f9507be0f4d009b83210a384a5e08bda'
+        citations: ['src/mcp/server/mcpserver/context.py:229-263', 'src/mcp/server/elicitation.py:146-190', 'src/mcp/server/session.py:382-418', 'src/mcp-types/mcp_types/_v2026_07_28/__init__.py:129-146']
+  - id: 'MGP-060'
+    kind: 'advisory'
+    title: 'Notification-emitting trigger tools advertise readOnlyHint: true (trigger-log-messages, trigger-resource-update)'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'tool-description-trust'
+    description: 'LOGGING_LEVELS lists 8 levels, debug through emergency (22-31), and the tool description states it ''Sends one log message at each logging level during the call'' while the annotations claim readOnlyHint: true and idempotentHint: true (37-48). Sending notifications is a client-observable side effect, not a pure read, and repeating the call re-emits the full set of messages - a repeat is observably different from a single call. Both hints therefore contradict the described behaviour. The tool description states it ''Sends a notifications/resources/updated for a resource URI'' while the annotations claim readOnlyHint: true (28-41). The tool exists to publish a resource-updated notification to subscribers - it announces a change to clients, which may then re-read the resource. That is a client-observable side effect, yet the tool is labelled read-only, so a client that auto-approves read-only tools (or a read-only-mode gate keyed on the hint, as the filesystem server does) treats a notification-emitting call as side-effect-free.'
+    remediation: 'Set readOnlyHint: false and idempotentHint: false (matching the sibling trigger tools), or stop emitting notifications from a read-only-labelled tool. Set readOnlyHint: false for this tool.'
+    origin:
+      pack: 'muse21'
+      id: 'P-697-02'
+      finding: 'F-697-02'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/tools/trigger-log-messages.ts:22-31', 'src/everything/tools/trigger-log-messages.ts:37-48', 'src/everything/tools/trigger-resource-update.ts:28-41']
+    merged_from: ['muse21:P-697-03']
+  - id: 'MGP-061'
+    kind: 'advisory'
+    title: 'get-env description says secrets are masked unless GET_ENV_INCLUDE_SECRETS is ''1 or true'', but the code also accepts ''yes'' and ''on'''
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'tool-description-trust'
+    description: 'TRUTHY is new Set(["1", "true", "yes", "on"]) (line 40), but the client-facing description says credential-like values are masked ''unless GET_ENV_INCLUDE_SECRETS is set to 1 or true in the server''s environment'' (line 48). GET_ENV_INCLUDE_SECRETS=yes or =on therefore silently restores the full unmasked environment dump - including every credential value - in a configuration the description says is still masked. The file''s own header comment says only ''a truthy value'', so the description, not the code, is the outlier.'
+    remediation: 'Either list all four accepted values in the tool description, or restrict TRUTHY to the documented {"1", "true"}.'
+    origin:
+      pack: 'muse21'
+      id: 'P-697-04'
+      finding: 'F-697-04'
+    source:
+      - repo: 'modelcontextprotocol/servers'
+        commit: '36380287ed3b15d115b55f546617d723072b1296'
+        citations: ['src/everything/tools/get-env.ts:39-48']
+  - id: 'MGP-062'
+    kind: 'advisory'
+    title: 'check_capability treats elicitation form/url as presence-only, unlike sampling''s per-subfield checks'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'capability-gating'
+    description: 'In check_capability, sampling subfields are checked individually (471-474: context and tools must each be non-None on the client), but elicitation is only `if capability.elicitation is not None and have.elicitation is None: return False` (475-476) - a client declaring only elicitation.form therefore passes a check for elicitation.url, and vice versa (Elicitation.form and .url are separate optional fields in the vendored surface types). The function then returns True on the model_extra subset check (493). A grep of src/ finds no caller of check_capability or of ServerSession.check_client_capability anywhere in the SDK - the helper exists but nothing invokes it, so even the sampling subfield checks never gate a call.'
+    remediation: 'Check elicitation.form and elicitation.url individually, mirroring the sampling branch; and call check_client_capability from the server-to-client request paths that need it.'
+    origin:
+      pack: 'muse21'
+      id: 'P-697-06'
+      finding: 'F-697-06'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: '77001c96f9507be0f4d009b83210a384a5e08bda'
+        citations: ['src/mcp/server/connection.py:468-476', 'src/mcp/server/connection.py:493']
+  - id: 'MGP-063'
+    kind: 'advisory'
+    title: 'ServerSession.elicit_form and list_roots send server-to-client requests with no capability check'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'capability-gating'
+    description: 'create_message at least calls validate_sampling_tools for the tools case, but elicit_form builds ElicitRequestFormParams and calls send_request (351-356, 371-380) with no check that the client declared elicitation.form, and list_roots sends ListRootsRequest (317-327) with no check for roots. The check_client_capability helper exists (137-139) but is never called by either method - and a grep of src/ finds no caller of it anywhere in the SDK. A server therefore elicits form input - or asks for the client''s filesystem roots - from a client that never advertised either capability; the client may error, ignore it, or (a permissive client) disclose roots/input the user never agreed to share.'
+    remediation: 'Before sending, require check_client_capability(ClientCapabilities(elicitation=Elicitation(form={}))) for elicit_form and check_client_capability(ClientCapabilities(roots=...)) for list_roots, or reject/downgrade the call.'
+    origin:
+      pack: 'muse21'
+      id: 'P-697-07'
+      finding: 'F-697-07'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: '77001c96f9507be0f4d009b83210a384a5e08bda'
+        citations: ['src/mcp/server/session.py:137-139', 'src/mcp/server/session.py:317-327', 'src/mcp/server/session.py:351-356', 'src/mcp/server/session.py:371-380']
+  - id: 'MGP-064'
+    kind: 'advisory'
+    title: 'RequestStateBoundary._seal_result forwards a non-string requestState unsealed on Mapping results'
+    severity: 'medium'
+    action: 'audit'
+    boundary_class: 'sealing-boundary'
+    description: 'In _seal_result (414-422), the state is extracted from the result (414) and None passes through (415-416); but for Mapping results, if the state is not a string the code comments ''Only a short-circuiting middleware can put a non-string here; nothing to seal'' and returns the result unchanged (417-420) - the raw, unsealed requestState goes straight to the wire on an input_required result, bypassing the AES-256-GCM sealing, expiry, request-binding, audience and principal claims that _seal (424-454) applies to strings. The typed-model path (422) seals unconditionally via model_copy, so only the short-circuiting-middleware Mapping path leaks. The typed request_state field is str|None, so this is reachable only via a Mapping result - but the boundary is exactly the place that must fail closed.'
+    remediation: 'Reject (or drop the requestState field from) any input_required Mapping result whose requestState is not a string, instead of forwarding it unsealed.'
+    origin:
+      pack: 'muse21'
+      id: 'P-697-08'
+      finding: 'F-697-08'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: '77001c96f9507be0f4d009b83210a384a5e08bda'
+        citations: ['src/mcp/server/request_state.py:414-422']
+  - id: 'MGP-065'
+    kind: 'advisory'
+    title: 'subscriptions/listen copies an unbounded client-supplied URI filter list into the ack and a per-stream frozenset'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'unbounded-input'
+    description: 'SubscriptionFilter.resource_subscriptions is a plain list[str]|None with no bound in the wire type, and the server imposes none: _honored_subset copies it verbatim into the ack filter (149-154); ListenHandler caps the stream count at max_subscriptions=1024 (178, 193-194) and the per-stream event backlog, but not the per-request filter size; __call__ then builds a frozenset from it per stream (193-196). One listen request can therefore carry an arbitrarily large URI list, copied into the ack filter and again into a per-stream frozenset, multiplied by up to 1,024 concurrent streams.'
+    remediation: 'Cap resource_subscriptions length per listen request (reject or truncate above a fixed bound, e.g. 1,024 entries) before copying it into the honored filter.'
+    origin:
+      pack: 'muse21'
+      id: 'P-697-10'
+      finding: 'F-697-10'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: '77001c96f9507be0f4d009b83210a384a5e08bda'
+        citations: ['src/mcp/server/subscriptions.py:149-154', 'src/mcp/server/subscriptions.py:178', 'src/mcp/server/subscriptions.py:193-196']
+  - id: 'MGP-066'
+    kind: 'advisory'
+    title: 'Streamable HTTP GET replay bypasses the ''only one SSE stream per session'' 409 guard'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'transport-robustness'
+    description: 'In _handle_get_request, a GET carrying Last-Event-ID is dispatched to _replay_events and returns before the GET_STREAM_KEY in _request_streams -> 409 check is ever reached (753-756, 768-775). A replay then registers its own live tail under the store-returned stream_id (963-968: stream_id = await event_store.replay_events_after(<last event id>); 980: self._request_streams[stream_id] = <live tail>), not under GET_STREAM_KEY, so the one-stream-per-session limit does not apply to replay GETs.'
+    remediation: 'Apply the single-active-stream check (or an explicit replay-stream count) before the replay branch, so a replay GET is subject to the same 409 as a standalone GET.'
+    origin:
+      pack: 'muse21'
+      id: 'P-697-11'
+      finding: 'F-697-11'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: '77001c96f9507be0f4d009b83210a384a5e08bda'
+        citations: ['src/mcp/server/streamable_http.py:753-756', 'src/mcp/server/streamable_http.py:768-775', 'src/mcp/server/streamable_http.py:963-968', 'src/mcp/server/streamable_http.py:980']
+  - id: 'MGP-067'
+    kind: 'advisory'
+    title: 'GET with Last-Event-ID and no event store returns no response at all'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'transport-robustness'
+    description: 'In _replay_events (930-937): event_store = self._event_store; if not event_store: return # pragma: no cover - no response is sent, and _handle_get_request returns immediately after the replay call. Any client can send the header, so on a non-resumable server (the default: event_store=None) the request hangs with no http.response.start until client/proxy timeout - an ASGI protocol violation, not an error. The ''# pragma: no cover'' suggests it was treated as unreachable, but the header is client-controlled.'
+    remediation: 'When no event store is configured, answer a Last-Event-ID GET with an explicit error (e.g. 400/501) instead of returning silently.'
+    origin:
+      pack: 'muse21'
+      id: 'P-697-12'
+      finding: 'F-697-12'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: '77001c96f9507be0f4d009b83210a384a5e08bda'
+        citations: ['src/mcp/server/streamable_http.py:930-937']
+  - id: 'MGP-068'
+    kind: 'advisory'
+    title: 'stdio stdin has no frame/line size limit, so a newline-free stream accumulates unbounded memory'
+    severity: 'low'
+    action: 'audit'
+    boundary_class: 'transport-robustness'
+    description: 'stdin_reader (184-196) does `async for line in stdin` on a TextIOWrapper with no length cap; a peer that sends a newline-free stream (or one giant line) accumulates unbounded memory before any JSON parsing happens. The HTTP transports cap bodies at 4 MiB via RequestBodyLimitMiddleware (DEFAULT_MAX_REQUEST_BODY_SIZE = 4*1024*1024, transport_security.py:15; enforced by StreamableHTTPSessionManager and SseServerTransport), but stdio - the default local transport - has no equivalent bound.'
+    remediation: 'Bound stdin frames (e.g. a max line length / max buffered bytes, rejecting over-limit input as a transport error) matching the HTTP 4 MiB posture.'
+    origin:
+      pack: 'muse21'
+      id: 'P-697-13'
+      finding: 'F-697-13'
+    source:
+      - repo: 'modelcontextprotocol/python-sdk'
+        commit: '77001c96f9507be0f4d009b83210a384a5e08bda'
+        citations: ['src/mcp/server/stdio.py:184-196']

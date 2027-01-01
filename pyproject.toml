@@ -38,9 +38,9 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/example/mcp-guard"
-Documentation = "https://github.com/example/mcp-guard/tree/main/docs"
-Repository = "https://github.com/example/mcp-guard"
+Homepage = "https://github.com/nbosa/mcpguard"
+Documentation = "https://github.com/nbosa/mcpguard/tree/main/docs"
+Repository = "https://github.com/nbosa/mcpguard"
 
 [project.scripts]
 mcp-guard = "mcp_guard.cli:main"
@@ -52,7 +52,7 @@ package-dir = { "" = "src" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-mcp_guard = ["data/*.toml"]
+mcp_guard = ["data/*.toml", "data/pack/*.yaml"]
 
 [tool.pytest.ini_options]
 minversion = "7.0"

@@ -11,7 +11,15 @@ import pytest
 from mcp_guard.core.policy import default_policy, parse_policy
 from mcp_guard.core.registry import PLUGIN_ORDER
 
-DOC_TOPICS = ("architecture", "rules", "cli", "policy", "etdi", "security")
+DOC_TOPICS = (
+    "architecture",
+    "rules",
+    "cli",
+    "policy",
+    "policy-pack",
+    "etdi",
+    "security",
+)
 CLI_COMMANDS = (
     "check",
     "policy-lint",
